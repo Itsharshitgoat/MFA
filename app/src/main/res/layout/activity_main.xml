@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- 1dp invisible container so Chromium runs background preloaders cleanly without display -->
+    <FrameLayout
+        android:id="@+id/preload_container"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:importantForAccessibility="noHideDescendants"
+        android:visibility="invisible" />
+
+    <ai.muse.app.ui.MuseSwipeRefreshLayout
+        android:id="@+id/swipe_refresh"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <FrameLayout
+            android:id="@+id/webview_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+    </ai.muse.app.ui.MuseSwipeRefreshLayout>
+
+    <ai.muse.app.ui.EdgeSwipeOverlayView
+        android:id="@+id/edge_swipe_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <ai.muse.app.ui.LaunchSplashView
+        android:id="@+id/launch_splash"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/offline_banner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@color/offline_banner_bg"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="10dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/offline_message"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/offline_message"
+            android:textColor="@color/offline_banner_text"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/offline_retry"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingStart="12dp"
+            android:paddingEnd="0dp"
+            android:text="@string/retry"
+            android:textColor="@color/muse_blue"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+</FrameLayout>
