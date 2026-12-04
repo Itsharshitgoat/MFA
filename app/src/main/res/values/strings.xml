@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Muse</string>
+    <string name="offline_message">You are offline. Tap to retry.</string>
+    <string name="retry">Retry</string>
+    <string name="close">Close</string>
+    <string name="oauth_title">Sign in</string>
+    <string name="choose_file">Select file or take photo</string>
+    <string name="downloading_file">Downloading %1$s…</string>
+    <string name="download_saved">Saved to Downloads: %1$s</string>
+    <string name="download_failed">Download failed</string>
+    <string name="permission_denied_feature">Permission is needed for this feature</string>
+    <string name="no_browser_found">No app found to open this link</string>
+    <string name="notification_channel_name">Muse Updates</string>
+    <string name="notification_channel_desc">Messages, approvals, and background task updates from Muse</string>
+    <string name="notification_reply_action">Reply</string>
+    <string name="notification_reply_hint">Message Muse…</string>
+    <string name="notification_reply_sent">Sent to Muse: %1$s</string>
+</resources>
