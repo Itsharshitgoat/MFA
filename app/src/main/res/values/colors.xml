@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="surface_background">#FFFFFF</color>
+    <color name="surface_dark">#0F1115</color>
+    <color name="muse_blue">#006CED</color>
+    <color name="offline_banner_bg">#1E2430</color>
+    <color name="offline_banner_text">#FFFFFF</color>
+</resources>
