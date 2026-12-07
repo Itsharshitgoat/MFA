@@ -3,7 +3,6 @@ package ai.muse.app.web;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.net.Uri;
-import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -85,7 +84,7 @@ public class MuseWebViewClient extends WebViewClient {
     @Override
     public void onPageFinished(WebView view, String url) {
         super.onPageFinished(view, url);
-        CookieManager.getInstance().flush();
+        MuseAssetCache.flushCookiesAsync();
         if (listener != null) {
             listener.onPageFinished(view, url);
         }
