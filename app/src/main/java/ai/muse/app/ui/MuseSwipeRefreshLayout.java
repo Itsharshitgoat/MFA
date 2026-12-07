@@ -23,11 +23,11 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
         void onHorizontalSwipeEnded(boolean triggered, boolean rightward);
     }
 
-    private static final int MAX_TOP_ZONE_DP = 160;
-    private static final float MAX_TOP_ZONE_RATIO = 0.28f;
-    private static final int TRIGGER_DISTANCE_DP = 104;
-    private static final int HORIZONTAL_SLOP_DP = 20;
-    private static final int HORIZONTAL_TRIGGER_DP = 72;
+    private static final int MAX_TOP_ZONE_DP = 110;
+    private static final float MAX_TOP_ZONE_RATIO = 0.16f;
+    private static final int TRIGGER_DISTANCE_DP = 128;
+    private static final int HORIZONTAL_SLOP_DP = 18;
+    private static final int HORIZONTAL_TRIGGER_DP = 68;
     private static final float FLING_VELOCITY_PX_PER_SEC = 700f;
 
     private final int maxTopZonePx;
@@ -54,7 +54,9 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
         maxTopZonePx = Math.round(MAX_TOP_ZONE_DP * density);
         horizontalSlopPx = Math.round(HORIZONTAL_SLOP_DP * density);
         horizontalTriggerPx = Math.round(HORIZONTAL_TRIGGER_DP * density);
-        setDistanceToTriggerSync(Math.round(TRIGGER_DISTANCE_DP * density));
+        int triggerPx = Math.round(TRIGGER_DISTANCE_DP * density);
+        setDistanceToTriggerSync(triggerPx);
+        setSlingshotDistance(Math.round(triggerPx * 1.15f));
     }
 
     public void setHorizontalSwipeListener(@Nullable HorizontalSwipeListener listener) {
