@@ -15,5 +15,12 @@
     <string name="notification_channel_desc">Messages, approvals, and background task updates from Muse</string>
     <string name="notification_reply_action">Reply</string>
     <string name="notification_reply_hint">Message Muse…</string>
+    <string name="notification_reply_sending">Sending to Muse: %1$s</string>
     <string name="notification_reply_sent">Sent to Muse: %1$s</string>
+    <string name="notification_reply_tap_to_send">Tap to send in Muse: %1$s</string>
+    <string name="notification_channel_bg_name">Muse Background Sync</string>
+    <string name="notification_channel_bg_desc">Keeps Muse connected for task completions, replies, and questions</string>
+    <string name="bg_service_title">Muse is active</string>
+    <string name="bg_service_text">Listening for tasks and replies</string>
+    <string name="splash_footer_credit">Created with ❤️ by Itsharshitgoat</string>
 </resources>
