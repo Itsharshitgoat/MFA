@@ -11,6 +11,7 @@ import androidx.core.app.RemoteInput;
  */
 public class NotificationReplyReceiver extends BroadcastReceiver {
 
+    public static final String ACTION_REPLY = "ai.muse.app.ACTION_REPLY";
     public static final String KEY_TEXT_REPLY = "key_muse_text_reply";
     public static final String EXTRA_NOTIFICATION_ID = "extra_muse_notification_id";
 
@@ -30,7 +31,7 @@ public class NotificationReplyReceiver extends BroadcastReceiver {
         String cleanReply = reply.toString().trim();
         int notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 1001);
 
-        MuseNotificationHelper.updateNotificationReplied(context, notificationId, cleanReply);
-        MuseMessageDispatcher.dispatchReply(context, cleanReply);
+        MuseNotificationHelper.updateNotificationSending(context, notificationId, cleanReply);
+        MuseMessageDispatcher.dispatchReply(context, cleanReply, notificationId);
     }
 }
