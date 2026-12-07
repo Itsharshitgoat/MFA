@@ -4,21 +4,8 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.ViewGroup;
-import android.webkit.CookieManager;
-import android.webkit.GeolocationPermissions;
-import android.webkit.JsPromptResult;
-import android.webkit.JsResult;
-import android.webkit.PermissionRequest;
-import android.webkit.RenderProcessGoneDetail;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
-import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import ai.muse.app.cache.MuseAssetCache;
 import ai.muse.app.web.MuseUrls;
@@ -35,16 +22,15 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Sequentially warms secondary authenticated Muse routes/tabs in a muted offscreen WebView
- * sharing CookieManager, WebStorage, Service Worker, and MuseAssetCache, while prefetching
- * static immutable chunks on a background pool.
+ * Lightly warms secondary authenticated Muse HTML shells and static immutable chunks in
+ * MuseAssetCache on background HTTP executors without spawning a competing second WebView
+ * renderer that would contend with foreground scroll and animations.
  */
 public class BackgroundPreloadCoordinator {
 
     private static final int MAX_PRELOAD_ROUTES = 5;
-    private static final long DISCOVERY_IDLE_DELAY_MS = 400L;
-    private static final long STEP_SETTLE_DELAY_MS = 250L;
-    private static final long ROUTE_TIMEOUT_MS = 10_000L;
+    private static final long DISCOVERY_IDLE_DELAY_MS = 2800L;
+    private static final long STEP_SETTLE_DELAY_MS = 1100L;
     private static final long REWARM_TTL_MS = 10L * 60L * 1000L;
 
     private static final String JS_DISCOVER_ROUTES_AND_ASSETS =
@@ -74,27 +60,24 @@ public class BackgroundPreloadCoordinator {
                     + "})();";
 
     private final Context context;
-    private final FrameLayout preloadContainer;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Queue<String> pendingQueue = new ArrayDeque<>();
     private final Set<String> queuedSet = new HashSet<>();
     private final Map<String, Long> warmedTimestamps = new HashMap<>();
 
-    private WebView preloadWebView;
     private boolean isDestroyed = false;
     private boolean isPaused = false;
-    private boolean isLoadingRoute = false;
+    private boolean drainScheduled = false;
     private Runnable pendingDiscoveryRunnable;
-    private Runnable activeTimeoutRunnable;
-    private String activePreloadUrl;
+    private Runnable drainRunnable;
+    @Nullable private String cachedUserAgent;
 
-    public BackgroundPreloadCoordinator(Context context, FrameLayout preloadContainer) {
-        this.context = context;
-        this.preloadContainer = preloadContainer;
+    public BackgroundPreloadCoordinator(Context context, @Nullable FrameLayout preloadContainer) {
+        this.context = context.getApplicationContext();
     }
 
     public void onPrimaryPageReady(WebView primaryWebView, String currentUrl, boolean authenticated) {
-        if (isDestroyed || isPaused || currentUrl == null) {
+        if (isDestroyed || isPaused || currentUrl == null || primaryWebView == null) {
             return;
         }
         if (!MuseWebViewFactory.isNetworkAvailable(context)) {
@@ -103,6 +86,12 @@ public class BackgroundPreloadCoordinator {
         Uri uri = Uri.parse(currentUrl);
         if (!MuseUrls.isMuseHost(uri)) {
             return;
+        }
+        if (cachedUserAgent == null) {
+            try {
+                cachedUserAgent = primaryWebView.getSettings().getUserAgentString();
+            } catch (Throwable ignored) {
+            }
         }
 
         if (pendingDiscoveryRunnable != null) {
@@ -118,16 +107,11 @@ public class BackgroundPreloadCoordinator {
             mainHandler.removeCallbacks(pendingDiscoveryRunnable);
             pendingDiscoveryRunnable = null;
         }
-        cancelRouteTimeout();
-        isLoadingRoute = false;
-        activePreloadUrl = null;
-        if (preloadWebView != null) {
-            try {
-                preloadWebView.stopLoading();
-                preloadWebView.onPause();
-            } catch (Throwable ignored) {
-            }
+        if (drainRunnable != null) {
+            mainHandler.removeCallbacks(drainRunnable);
+            drainRunnable = null;
         }
+        drainScheduled = false;
     }
 
     public void resume() {
@@ -135,12 +119,6 @@ public class BackgroundPreloadCoordinator {
             return;
         }
         isPaused = false;
-        if (preloadWebView != null) {
-            try {
-                preloadWebView.onResume();
-            } catch (Throwable ignored) {
-            }
-        }
         drainNext();
     }
 
@@ -149,14 +127,6 @@ public class BackgroundPreloadCoordinator {
         pause();
         pendingQueue.clear();
         queuedSet.clear();
-        if (preloadWebView != null) {
-            preloadContainer.removeAllViews();
-            try {
-                preloadWebView.destroy();
-            } catch (Throwable ignored) {
-            }
-            preloadWebView = null;
-        }
     }
 
     private void discoverAndWarm(
@@ -173,7 +143,6 @@ public class BackgroundPreloadCoordinator {
                 return;
             }
 
-            // Always safe to warm static immutable chunks (no cookies/auth endpoints touched)
             JSONArray assets = obj.optJSONArray("assets");
             if (assets != null && assets.length() > 0) {
                 List<String> assetUrls = new ArrayList<>(assets.length());
@@ -250,7 +219,7 @@ public class BackgroundPreloadCoordinator {
     }
 
     private void drainNext() {
-        if (isDestroyed || isPaused || isLoadingRoute) {
+        if (isDestroyed || isPaused || drainScheduled) {
             return;
         }
         if (!MuseWebViewFactory.isNetworkAvailable(context)) {
@@ -261,65 +230,16 @@ public class BackgroundPreloadCoordinator {
             return;
         }
         queuedSet.remove(nextUrl);
+        warmedTimestamps.put(nextUrl, System.currentTimeMillis());
+        MuseAssetCache.warmPageHtmlAsync(context, nextUrl, cachedUserAgent);
 
-        ensurePreloadWebView();
-        if (preloadWebView == null) {
-            return;
-        }
-
-        isLoadingRoute = true;
-        activePreloadUrl = nextUrl;
-        scheduleRouteTimeout(nextUrl);
-        preloadWebView.loadUrl(nextUrl);
-    }
-
-    private void ensurePreloadWebView() {
-        if (preloadWebView != null) {
-            return;
-        }
-        WebView wv = new WebView(context);
-        MuseWebViewFactory.configure(wv, true);
-        wv.setWebViewClient(new PreloadWebViewClient());
-        wv.setWebChromeClient(new SilentWebChromeClient());
-        preloadContainer.removeAllViews();
-        preloadContainer.addView(
-                wv,
-                new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                )
-        );
-        preloadWebView = wv;
-    }
-
-    private void finishCurrentRoute(String url, boolean markWarmed) {
-        cancelRouteTimeout();
-        if (markWarmed && url != null) {
-            warmedTimestamps.put(stripFragment(url), System.currentTimeMillis());
-            CookieManager.getInstance().flush();
-        }
-        isLoadingRoute = false;
-        activePreloadUrl = null;
-        mainHandler.postDelayed(this::drainNext, STEP_SETTLE_DELAY_MS);
-    }
-
-    private void scheduleRouteTimeout(String url) {
-        cancelRouteTimeout();
-        activeTimeoutRunnable = () -> {
-            if (!isDestroyed && isLoadingRoute && url.equals(activePreloadUrl)) {
-                if (preloadWebView != null) {
-                    preloadWebView.stopLoading();
-                }
-                finishCurrentRoute(url, false);
-            }
-        };
-        mainHandler.postDelayed(activeTimeoutRunnable, ROUTE_TIMEOUT_MS);
-    }
-
-    private void cancelRouteTimeout() {
-        if (activeTimeoutRunnable != null) {
-            mainHandler.removeCallbacks(activeTimeoutRunnable);
-            activeTimeoutRunnable = null;
+        if (!pendingQueue.isEmpty()) {
+            drainScheduled = true;
+            drainRunnable = () -> {
+                drainScheduled = false;
+                drainNext();
+            };
+            mainHandler.postDelayed(drainRunnable, STEP_SETTLE_DELAY_MS);
         }
     }
 
@@ -337,83 +257,6 @@ public class BackgroundPreloadCoordinator {
             return new JSONObject(unquoted);
         } catch (Throwable ignored) {
             return null;
-        }
-    }
-
-    private final class PreloadWebViewClient extends WebViewClient {
-        @Nullable
-        @Override
-        public WebResourceResponse shouldInterceptRequest(
-                WebView view, WebResourceRequest request) {
-            WebResourceResponse cached = MuseAssetCache.interceptIfCacheable(context, request, false);
-            return cached != null ? cached : super.shouldInterceptRequest(view, request);
-        }
-
-        @Override
-        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            return !MuseUrls.isSafePreloadUrl(request.getUrl());
-        }
-
-        @Override
-        public void onPageFinished(WebView view, String url) {
-            if (isLoadingRoute) {
-                finishCurrentRoute(activePreloadUrl != null ? activePreloadUrl : url, true);
-            }
-        }
-
-        @Override
-        public void onReceivedError(
-                WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame() && isLoadingRoute) {
-                finishCurrentRoute(activePreloadUrl, false);
-            }
-        }
-
-        @Override
-        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            cancelRouteTimeout();
-            isLoadingRoute = false;
-            activePreloadUrl = null;
-            preloadContainer.removeAllViews();
-            if (preloadWebView != null) {
-                try {
-                    preloadWebView.destroy();
-                } catch (Throwable ignored) {
-                }
-                preloadWebView = null;
-            }
-            return true;
-        }
-    }
-
-    private static final class SilentWebChromeClient extends WebChromeClient {
-        @Override
-        public boolean onJsAlert(WebView v, String u, String m, JsResult r) {
-            r.cancel();
-            return true;
-        }
-
-        @Override
-        public boolean onJsConfirm(WebView v, String u, String m, JsResult r) {
-            r.cancel();
-            return true;
-        }
-
-        @Override
-        public boolean onJsPrompt(WebView v, String u, String m, String d, JsPromptResult r) {
-            r.cancel();
-            return true;
-        }
-
-        @Override
-        public void onPermissionRequest(@NonNull PermissionRequest request) {
-            request.deny();
-        }
-
-        @Override
-        public void onGeolocationPermissionsShowPrompt(
-                String origin, GeolocationPermissions.Callback callback) {
-            callback.invoke(origin, false, false);
         }
     }
 }
