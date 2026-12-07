@@ -25,7 +25,8 @@ public final class MuseWebViewFactory {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setOffscreenPreRaster(true);
+        settings.setOffscreenPreRaster(!isBackgroundPreloader);
+        settings.setNeedInitialFocus(false);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
         settings.setBuiltInZoomControls(false);
@@ -49,10 +50,27 @@ public final class MuseWebViewFactory {
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        setForegroundRendererPriority(webView, !isBackgroundPreloader);
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
+    }
+
+    /**
+     * Prioritizes Chromium renderer scheduling while Muse UI is active in the foreground.
+     */
+    public static void setForegroundRendererPriority(WebView webView, boolean important) {
+        if (webView == null) {
+            return;
+        }
+        try {
+            webView.setRendererPriorityPolicy(
+                    important ? WebView.RENDERER_PRIORITY_IMPORTANT : WebView.RENDERER_PRIORITY_BOUND,
+                    true
+            );
+        } catch (Throwable ignored) {
+        }
     }
 
     public static void updateCacheModeForNetwork(WebView webView) {
