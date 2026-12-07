@@ -6,4 +6,6 @@
     <color name="muse_blue">#006CED</color>
     <color name="offline_banner_bg">#1E2430</color>
     <color name="offline_banner_text">#FFFFFF</color>
+    <color name="splash_credit_light">#5F6775</color>
+    <color name="splash_credit_dark">#9CA3AF</color>
 </resources>
