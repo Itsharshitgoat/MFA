@@ -1,6 +1,10 @@
 package ai.muse.app.ui;
 
 import android.Manifest;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -19,9 +23,8 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.view.inputmethod.InputMethodManager;
-import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -35,6 +38,7 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import ai.muse.app.MuseApplication;
@@ -42,7 +46,9 @@ import ai.muse.app.R;
 import ai.muse.app.cache.BlobDownloadHelper;
 import ai.muse.app.cache.MuseAssetCache;
 import ai.muse.app.cache.SnapshotManager;
+import ai.muse.app.notify.MuseBackgroundService;
 import ai.muse.app.notify.MuseMessageDispatcher;
+import ai.muse.app.notify.MuseNotificationBridge;
 import ai.muse.app.notify.MuseNotificationHelper;
 import ai.muse.app.preload.BackgroundPreloadCoordinator;
 import ai.muse.app.util.PermissionCoordinator;
@@ -50,6 +56,7 @@ import ai.muse.app.web.MuseUrls;
 import ai.muse.app.web.MuseWebChromeClient;
 import ai.muse.app.web.MuseWebViewClient;
 import ai.muse.app.web.MuseWebViewFactory;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -68,7 +75,6 @@ public class MainActivity extends AppCompatActivity
     private static final long HYDRATION_POLL_INTERVAL_MS = 160L;
     private static final long REFRESH_TIMEOUT_MS = 8000L;
     private static final String SCROLL_BRIDGE_NAME = "MuseScrollBridge";
-    private static final String NOTIFICATION_BRIDGE_NAME = "MuseNotificationBridge";
     private static final String PREFS_UI = "muse_ui_prefs";
     private static final String KEY_ASKED_NOTIFICATIONS = "asked_post_notifications";
 
@@ -102,9 +108,549 @@ public class MainActivity extends AppCompatActivity
                     + "if(!document.getElementById('muse-native-css')){"
                     + "var st=document.createElement('style');"
                     + "st.id='muse-native-css';"
-                    + "st.textContent='html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;}button,a,nav,[role=\"button\"],[role=\"tab\"],[role=\"tablist\"]{-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;}';"
+                    + "st.textContent='"
+                    + "html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;}"
+                    + "button,a,nav,[role=\"button\"],[role=\"tab\"],[role=\"tablist\"]{-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;}"
+                    + "button,[role=\"button\"],[role=\"tab\"]{transition:scale 120ms cubic-bezier(0.22,1,0.36,1),opacity 120ms ease;}"
+                    + "button:active,[role=\"button\"]:active,[role=\"tab\"]:active{scale:0.95!important;}"
+                    + "@keyframes museFadeSlideUp{from{opacity:0;transform:translate3d(0,10px,0) scale(0.985);}to{opacity:1;transform:translate3d(0,0,0) scale(1);}}"
+                    + "@keyframes musePopIn{from{opacity:0;transform:scale(0.95) translate3d(0,6px,0);}to{opacity:1;transform:scale(1) translate3d(0,0,0);}}"
+                    + "@keyframes museDrawerSlideIn{from{opacity:0.75;transform:translate3d(-24px,0,0);}to{opacity:1;transform:translate3d(0,0,0);}}"
+                    + "@keyframes museCallDockIn{from{opacity:0.65;transform:translate3d(0,-24px,0) scale(0.97);}to{opacity:1;transform:translate3d(0,0,0) scale(1);}}"
+                    + "[data-muse-msg-anim=\"1\"]{animation:museFadeSlideUp 240ms cubic-bezier(0.22,1,0.36,1) both;}"
+                    + "[role=\"menu\"],[data-slot=\"popover-content\"][data-state=\"open\"],[data-slot=\"dialog-content\"][data-state=\"open\"]{animation:musePopIn 200ms cubic-bezier(0.22,1,0.36,1) both;}"
+                    + "[data-slot=\"sheet-content\"][data-state=\"open\"],[data-slot=\"drawer-content\"][data-state=\"open\"]{animation:museDrawerSlideIn 250ms cubic-bezier(0.22,1,0.36,1) both;}"
+                    + "@media (prefers-reduced-motion:reduce){[data-muse-msg-anim=\"1\"],[data-muse-call-entering=\"1\"],[role=\"menu\"],[data-slot=\"popover-content\"][data-state=\"open\"],[data-slot=\"dialog-content\"][data-state=\"open\"],[data-slot=\"sheet-content\"][data-state=\"open\"],[data-slot=\"drawer-content\"][data-state=\"open\"]{animation:none!important;}button,[role=\"button\"],[role=\"tab\"]{transition:none!important;}}"
+                    + "';"
                     + "(document.head||document.documentElement).appendChild(st);"
                     + "}"
+                    + "}catch(_){}"
+                    + "})();";
+
+    private static final String JS_INSTALL_MESSAGE_ACTIONS_LAYOUT =
+            "(function(){"
+                    + "try{"
+                    + "if(!document.getElementById('muse-msg-actions-css')){"
+                    + "var st=document.createElement('style');"
+                    + "st.id='muse-msg-actions-css';"
+                    + "st.textContent='"
+                    + ".group\\\\/msg{--hatch-message-inline-action-rail-width:86px!important;}"
+                    + "[data-muse-msg-row=\"1\"]{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;gap:6px!important;width:100%!important;max-width:100%!important;}"
+                    + "[data-muse-msg-row=\"user\"]{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-end!important;gap:6px!important;width:100%!important;max-width:100%!important;}"
+                    + "[data-muse-msg-row=\"1\"]>[data-muse-msg-bubble=\"1\"]{order:1!important;}"
+                    + "[data-muse-msg-row=\"1\"]>[data-muse-msg-actions=\"1\"]{order:2!important;}"
+                    + "[data-muse-msg-row=\"user\"]>[data-muse-msg-actions=\"1\"]{order:1!important;}"
+                    + "[data-muse-msg-row=\"user\"]>[data-muse-msg-bubble=\"1\"]{order:2!important;}"
+                    + "[data-muse-msg-row-abs=\"1\"]{position:relative!important;overflow:visible!important;}"
+                    + "[data-muse-msg-bubble=\"1\"]{flex:0 1 auto!important;width:auto!important;min-width:0!important;}"
+                    + "[data-muse-msg-bubble-wrap=\"1\"],"
+                    + "[data-muse-msg-bubble=\"1\"] .hatch-chat-groupable-bubble,"
+                    + "[data-muse-msg-bubble=\"1\"] [class*=\"hatch-message-narrow-max-width\"],"
+                    + "[data-muse-msg-bubble=\"1\"] [class*=\"hatch-message-inline-action-rail-width\"]{max-width:100%!important;}"
+                    + "[data-muse-msg-actions=\"1\"]{display:inline-flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;align-self:center!important;flex:0 0 auto!important;width:auto!important;min-width:0!important;max-width:none!important;margin:0!important;padding:0!important;gap:2px!important;position:static!important;inset:auto!important;transform:none!important;translate:none!important;}"
+                    + "[data-muse-msg-actions-abs=\"1\"]{display:inline-flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;width:auto!important;min-width:0!important;max-width:none!important;margin:0!important;padding:0!important;gap:2px!important;position:absolute!important;translate:none!important;transform:translateY(-50%)!important;z-index:2!important;}"
+                    + "[data-muse-msg-actions-inner=\"1\"]{display:inline-flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;width:auto!important;min-width:0!important;max-width:none!important;margin:0!important;padding:0!important;gap:2px!important;}"
+                    + "[data-muse-msg-actions=\"1\"] button,[data-muse-msg-actions=\"1\"] [role=\"button\"],"
+                    + "[data-muse-msg-actions-abs=\"1\"] button,[data-muse-msg-actions-abs=\"1\"] [role=\"button\"]{width:24px!important;min-width:24px!important;height:28px!important;min-height:28px!important;padding:2px!important;margin:0!important;flex:0 0 auto!important;}"
+                    + "';"
+                    + "(document.head||document.documentElement).appendChild(st);"
+                    + "}"
+                    + "if(window.__museMsgActionsInstalled){if(window.__museAlignMsgActions)window.__museAlignMsgActions();return;}"
+                    + "window.__museMsgActionsInstalled=true;"
+                    + "var obs=null,rafId=0,resizeObs=null;"
+                    + "function isVisible(el){"
+                    + "if(!el)return false;"
+                    + "var cs=getComputedStyle(el);"
+                    + "return cs.display!=='none'&&cs.visibility!=='hidden';"
+                    + "}"
+                    + "function hasVisibleText(root){"
+                    + "var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null);"
+                    + "var n;"
+                    + "while((n=w.nextNode())){"
+                    + "if(!n.nodeValue||!n.nodeValue.trim())continue;"
+                    + "var p=n.parentElement;"
+                    + "if(!p||p.closest('svg,.sr-only,[class*=\"sr-only\"],[aria-hidden=\"true\"]'))continue;"
+                    + "var cs=getComputedStyle(p);"
+                    + "if(cs.display==='none'||cs.visibility==='hidden')continue;"
+                    + "var pr=p.getBoundingClientRect();"
+                    + "if(pr.width<=2&&pr.height<=2)continue;"
+                    + "return true;"
+                    + "}"
+                    + "return false;"
+                    + "}"
+                    + "function isActionIconBtn(btn){"
+                    + "if(!btn||!isVisible(btn))return false;"
+                    + "if(!btn.querySelector('svg'))return false;"
+                    + "if(hasVisibleText(btn))return false;"
+                    + "var r=btn.getBoundingClientRect();"
+                    + "return r.width>0&&r.width<=54&&r.height>0&&r.height<=54;"
+                    + "}"
+                    + "function isActionGroup(el){"
+                    + "if(!el||!isVisible(el))return false;"
+                    + "if(el.closest('header,nav,form,[role=\"navigation\"],[role=\"tablist\"],[role=\"dialog\"],[role=\"menu\"]'))return false;"
+                    + "if(el.querySelector('.hatch-chat-groupable-bubble,textarea,input,audio,video,img,h1,h2,h3,p,ul,ol,pre,code,[role=\"listitem\"]'))return false;"
+                    + "if(hasVisibleText(el))return false;"
+                    + "var btns=el.querySelectorAll('button,[role=\"button\"]');"
+                    + "var vis=0;"
+                    + "for(var i=0;i<btns.length;i++){"
+                    + "if(!isVisible(btns[i]))continue;"
+                    + "if(!isActionIconBtn(btns[i]))return false;"
+                    + "vis++;"
+                    + "}"
+                    + "return vis>=1&&vis<=4;"
+                    + "}"
+                    + "function visibleActionBtnCount(el){"
+                    + "var btns=el.querySelectorAll('button,[role=\"button\"]'),c=0;"
+                    + "for(var i=0;i<btns.length;i++){"
+                    + "var cs=getComputedStyle(btns[i]);"
+                    + "if(cs.display!=='none'&&cs.visibility!=='hidden'&&parseFloat(cs.opacity)>0.02)c++;"
+                    + "}"
+                    + "return c;"
+                    + "}"
+                    + "function visibleChildren(el){"
+                    + "var out=[],ch=el.children;"
+                    + "for(var i=0;i<ch.length;i++){"
+                    + "var c=ch[i];"
+                    + "if(!isVisible(c))continue;"
+                    + "var r=c.getBoundingClientRect();"
+                    + "if(r.width>0||r.height>0)out.push(c);"
+                    + "}"
+                    + "return out;"
+                    + "}"
+                    + "function markActionInner(actionChild){"
+                    + "var ch=actionChild.children;"
+                    + "for(var i=0;i<ch.length;i++){"
+                    + "if(isVisible(ch[i])&&ch[i].querySelector('button,[role=\"button\"]')){"
+                    + "if(ch[i].getAttribute('data-muse-msg-actions-inner')!=='1')ch[i].setAttribute('data-muse-msg-actions-inner','1');"
+                    + "}"
+                    + "}"
+                    + "}"
+                    + "function findScope(row,root){"
+                    + "var refW=Math.min((root&&root.clientWidth)||window.innerWidth,window.innerWidth);"
+                    + "var minW=refW*0.65;"
+                    + "var p=row.parentElement;"
+                    + "while(p&&p!==root&&p.clientWidth<minW){p=p.parentElement;}"
+                    + "return p||root||document.body;"
+                    + "}"
+                    + "function getAvailableWidth(scope,row){"
+                    + "var baseW=scope?scope.clientWidth:window.innerWidth;"
+                    + "if(scope){"
+                    + "var scs=getComputedStyle(scope);"
+                    + "baseW-=(parseFloat(scs.paddingLeft)||0)+(parseFloat(scs.paddingRight)||0);"
+                    + "}"
+                    + "if(row&&row!==scope){"
+                    + "var rcs=getComputedStyle(row);"
+                    + "baseW-=(parseFloat(rcs.paddingLeft)||0)+(parseFloat(rcs.paddingRight)||0);"
+                    + "}"
+                    + "return Math.max(120,baseW);"
+                    + "}"
+                    + "function detectIsUser(bubble,bubbleChild,scope){"
+                    + "if(bubble.dataset.museIsUser)return bubble.dataset.museIsUser==='1';"
+                    + "var u=bubble.classList.contains('bg-chat-user-bubble')||!!bubble.querySelector('.bg-chat-user-bubble');"
+                    + "if(!u&&scope){"
+                    + "var sr=scope.getBoundingClientRect(),br=bubbleChild.getBoundingClientRect();"
+                    + "if(sr.width>0&&(br.left-sr.left)>44&&(sr.right-br.right)<36)u=true;"
+                    + "}"
+                    + "bubble.dataset.museIsUser=u?'1':'0';"
+                    + "return u;"
+                    + "}"
+                    + "function alignPair(bubble,row,bubbleChild,actionChild,root){"
+                    + "var scope=findScope(row,root);"
+                    + "var isUser=detectIsUser(bubble,bubbleChild,scope);"
+                    + "var visCount=visibleActionBtnCount(actionChild);"
+                    + "var effCount=Math.max(1,visCount);"
+                    + "var reservePx=Math.min(112,effCount*24+Math.max(0,effCount-1)*2+8);"
+                    + "var availW=getAvailableWidth(scope,row);"
+                    + "var maxBubblePx=Math.max(120,Math.floor(availW-reservePx));"
+                    + "var visCh=visibleChildren(row);"
+                    + "var modeKey=(isUser?'u':'a')+':'+visCount+':'+maxBubblePx+':'+visCh.length;"
+                    + "var sameMode=(row.dataset.museRowKey===modeKey&&bubbleChild.getAttribute('data-muse-msg-bubble')==='1');"
+                    + "if(!sameMode){"
+                    + "row.dataset.museRowKey=modeKey;"
+                    + "bubbleChild.setAttribute('data-muse-msg-bubble','1');"
+                    + "if(bubbleChild.dataset.museMaxW!==String(maxBubblePx)){"
+                    + "bubbleChild.dataset.museMaxW=String(maxBubblePx);"
+                    + "bubbleChild.style.setProperty('max-width',maxBubblePx+'px','important');"
+                    + "}"
+                    + "var w=bubble;"
+                    + "while(w&&w!==bubbleChild){"
+                    + "if(w.getAttribute('data-muse-msg-bubble-wrap')!=='1')w.setAttribute('data-muse-msg-bubble-wrap','1');"
+                    + "w=w.parentElement;"
+                    + "}"
+                    + "markActionInner(actionChild);"
+                    + "}"
+                    + "if(visCh.length<=2){"
+                    + "if(sameMode&&actionChild.getAttribute('data-muse-msg-actions')==='1')return;"
+                    + "row.removeAttribute('data-muse-msg-row-abs');"
+                    + "actionChild.removeAttribute('data-muse-msg-actions-abs');"
+                    + "actionChild.style.left='';actionChild.style.right='';actionChild.style.top='';"
+                    + "delete actionChild.dataset.museAbsPos;"
+                    + "row.setAttribute('data-muse-msg-row',isUser?'user':'1');"
+                    + "actionChild.setAttribute('data-muse-msg-actions','1');"
+                    + "}else{"
+                    + "if(!sameMode||actionChild.getAttribute('data-muse-msg-actions-abs')!=='1'){"
+                    + "row.removeAttribute('data-muse-msg-row');"
+                    + "actionChild.removeAttribute('data-muse-msg-actions');"
+                    + "row.setAttribute('data-muse-msg-row-abs','1');"
+                    + "actionChild.setAttribute('data-muse-msg-actions-abs','1');"
+                    + "}"
+                    + "var topPx=Math.round(bubbleChild.offsetTop+(bubbleChild.offsetHeight/2));"
+                    + "var sidePx=isUser?Math.round(row.clientWidth-bubbleChild.offsetLeft+6):Math.round(bubbleChild.offsetLeft+bubbleChild.offsetWidth+6);"
+                    + "var absKey=topPx+':'+sidePx+':'+(isUser?1:0);"
+                    + "if(actionChild.dataset.museAbsPos!==absKey){"
+                    + "actionChild.dataset.museAbsPos=absKey;"
+                    + "actionChild.style.top=topPx+'px';"
+                    + "if(isUser){actionChild.style.right=sidePx+'px';actionChild.style.left='auto';}"
+                    + "else{actionChild.style.left=sidePx+'px';actionChild.style.right='auto';}"
+                    + "}"
+                    + "if(resizeObs&&!bubbleChild.dataset.museObserved){bubbleChild.dataset.museObserved='1';resizeObs.observe(bubbleChild);}"
+                    + "}"
+                    + "}"
+                    + "function alignMsgActions(){"
+                    + "if(obs)obs.disconnect();"
+                    + "try{"
+                    + "var root=document.querySelector('main')||document.body;"
+                    + "if(!root)return;"
+                    + "var winW=String(window.innerWidth);"
+                    + "var bubbles=root.querySelectorAll('.hatch-chat-groupable-bubble');"
+                    + "var paired=new Set();"
+                    + "var unmarked=0;"
+                    + "if(window.__museMsgAnimArmed){"
+                    + "for(var ui=0;ui<bubbles.length;ui++){"
+                    + "if(!bubbles[ui].dataset.museAnimMarked&&++unmarked>2)break;"
+                    + "}"
+                    + "}"
+                    + "for(var i=0;i<bubbles.length;i++){"
+                    + "var b=bubbles[i];"
+                    + "if(b.parentElement&&b.parentElement.closest('.hatch-chat-groupable-bubble'))continue;"
+                    + "if(b.closest('[role=\"dialog\"],[role=\"menu\"]'))continue;"
+                    + "if(!b.dataset.museAnimMarked){"
+                    + "b.dataset.museAnimMarked='1';"
+                    + "if(window.__museMsgAnimArmed&&unmarked<=2)b.setAttribute('data-muse-msg-anim','1');"
+                    + "}"
+                    + "if(i<bubbles.length-3&&b.dataset.museDoneW===winW&&b.dataset.museBubCh===String(b.children.length))continue;"
+                    + "var cur=b,found=false;"
+                    + "for(var depth=0;depth<4&&cur&&cur.parentElement&&cur.parentElement!==root&&!found;depth++){"
+                    + "var row=cur.parentElement;"
+                    + "var br=cur.getBoundingClientRect();"
+                    + "var ch=row.children;"
+                    + "for(var j=0;j<ch.length;j++){"
+                    + "var cand=ch[j];"
+                    + "if(cand===cur||!isActionGroup(cand))continue;"
+                    + "var cr=cand.getBoundingClientRect();"
+                    + "if(cr.top>=br.top-20&&cr.top<=br.bottom+56){"
+                    + "alignPair(b,row,cur,cand,root);paired.add(cand);found=true;break;"
+                    + "}"
+                    + "}"
+                    + "cur=row;"
+                    + "}"
+                    + "if(found){b.dataset.museDoneW=winW;b.dataset.museBubCh=String(b.children.length);}"
+                    + "}"
+                    + "var btns=root.querySelectorAll('button[aria-label],button[data-testid],button[title]');"
+                    + "for(var k=0;k<btns.length;k++){"
+                    + "var btn=btns[k];"
+                    + "if(k<btns.length-12&&btn.dataset.museBtnSeenW===winW)continue;"
+                    + "btn.dataset.museBtnSeenW=winW;"
+                    + "if(btn.closest('.hatch-chat-groupable-bubble,[data-muse-msg-actions],[data-muse-msg-actions-abs],header,nav,form,[role=\"navigation\"],[role=\"tablist\"],[role=\"dialog\"],[role=\"menu\"]'))continue;"
+                    + "var meta=((btn.getAttribute('aria-label')||'')+' '+(btn.getAttribute('title')||'')+' '+(btn.getAttribute('data-testid')||'')).toLowerCase();"
+                    + "if(!/react|emoji|reply|more|action|option|menu/.test(meta))continue;"
+                    + "if(!isActionIconBtn(btn))continue;"
+                    + "var ag=btn.parentElement;"
+                    + "while(ag&&ag.parentElement&&ag.parentElement!==root&&isActionGroup(ag.parentElement)){ag=ag.parentElement;}"
+                    + "if(!ag||paired.has(ag)||!isActionGroup(ag))continue;"
+                    + "var row2=ag.parentElement;"
+                    + "if(!row2||row2===root)continue;"
+                    + "var prev=ag.previousElementSibling;"
+                    + "if(prev&&isVisible(prev)&&!prev.querySelector('header,nav,textarea,input,[contenteditable=\"true\"]')){"
+                    + "var pr=prev.getBoundingClientRect();"
+                    + "var pcs=getComputedStyle(prev);"
+                    + "var fcs=prev.firstElementChild?getComputedStyle(prev.firstElementChild):null;"
+                    + "var hasCard=parseFloat(pcs.borderRadius)>=8||(fcs&&parseFloat(fcs.borderRadius)>=8)||(pcs.backgroundColor&&pcs.backgroundColor!=='rgba(0, 0, 0, 0)'&&pcs.backgroundColor!=='transparent')||(fcs&&fcs.backgroundColor&&fcs.backgroundColor!=='rgba(0, 0, 0, 0)'&&fcs.backgroundColor!=='transparent');"
+                    + "if(pr.width>=72&&pr.height>=28&&hasCard){alignPair(prev,row2,prev,ag,root);paired.add(ag);}"
+                    + "}"
+                    + "}"
+                    + "}catch(_){}"
+                    + "finally{startObs();}"
+                    + "}"
+                    + "var timerId=0,lastRun=0;"
+                    + "function runAlign(){"
+                    + "rafId=0;lastRun=Date.now();alignMsgActions();"
+                    + "}"
+                    + "function scheduleAlign(){"
+                    + "if(rafId||timerId)return;"
+                    + "var elapsed=Date.now()-lastRun;"
+                    + "if(elapsed>=75){rafId=requestAnimationFrame(runAlign);return;}"
+                    + "timerId=setTimeout(function(){timerId=0;if(!rafId)rafId=requestAnimationFrame(runAlign);},80-elapsed);"
+                    + "}"
+                    + "function startObs(){"
+                    + "var target=document.querySelector('main')||document.body||document.documentElement;"
+                    + "if(!target)return;"
+                    + "if(!obs)obs=new MutationObserver(scheduleAlign);"
+                    + "try{obs.observe(target,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','aria-hidden']});}catch(_){}"
+                    + "}"
+                    + "if(window.ResizeObserver){resizeObs=new ResizeObserver(scheduleAlign);}"
+                    + "window.addEventListener('resize',scheduleAlign,{passive:true});"
+                    + "document.addEventListener('click',function(){setTimeout(scheduleAlign,80);},{passive:true,capture:true});"
+                    + "window.__museAlignMsgActions=scheduleAlign;"
+                    + "alignMsgActions();"
+                    + "setTimeout(function(){window.__museMsgAnimArmed=true;},650);"
+                    + "}catch(_){}"
+                    + "})();";
+
+    private static final String JS_INSTALL_CALL_DOCK =
+            "(function(){"
+                    + "try{"
+                    + "if(!document.getElementById('muse-call-dock-css')){"
+                    + "var st=document.createElement('style');"
+                    + "st.id='muse-call-dock-css';"
+                    + "st.textContent='"
+                    + "[data-muse-call-dock=\"1\"]{position:fixed!important;left:0!important;right:0!important;bottom:auto!important;width:100%!important;max-width:100%!important;min-width:100%!important;margin:0!important;translate:none!important;overflow:hidden!important;touch-action:pan-y!important;transition:top 260ms cubic-bezier(0.22,1,0.36,1),height 260ms cubic-bezier(0.22,1,0.36,1),border-radius 260ms cubic-bezier(0.22,1,0.36,1)!important;}"
+                    + "[data-muse-call-dock=\"1\"]:not([data-muse-call-entering=\"1\"]){transform:none!important;}"
+                    + "[data-muse-call-entering=\"1\"]{animation:museCallDockIn 280ms cubic-bezier(0.22,1,0.36,1) both!important;}"
+                    + "[data-muse-call-dock-unblock=\"1\"]{transform:none!important;translate:none!important;filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;}"
+                    + "[data-muse-call-dock-stage=\"1\"]{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;}"
+                    + "[data-muse-call-dock=\"1\"] video{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;display:block!important;margin:0 auto!important;}"
+                    + "[data-muse-call-dock=\"1\"] canvas{height:100%!important;width:auto!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;display:block!important;margin:0 auto!important;}"
+                    + "[data-muse-call-dock=\"1\"] .stroke-hatch-voice-video-resize-arc,[data-muse-call-dock=\"1\"] [class*=\"voice-video-resize-arc\"]{display:none!important;}"
+                    + "[data-muse-call-pad=\"1\"]{box-sizing:border-box!important;transition:padding-top 260ms cubic-bezier(0.22,1,0.36,1)!important;}"
+                    + "';"
+                    + "(document.head||document.documentElement).appendChild(st);"
+                    + "}"
+                    + "if(window.__museCallDockInstalled){if(window.__museSyncCallDock)window.__museSyncCallDock();return;}"
+                    + "window.__museCallDockInstalled=true;"
+                    + "var obs=null,rafId=0,syncTimer=0,lastRun=0,lastResizeW=window.innerWidth,lastResizeH=window.innerHeight;"
+                    + "function isVis(el){"
+                    + "if(!el)return false;"
+                    + "var cs=getComputedStyle(el);"
+                    + "return cs.display!=='none'&&cs.visibility!=='hidden'&&parseFloat(cs.opacity)>0.02;"
+                    + "}"
+                    + "function isCtrlEl(el){"
+                    + "if(!el||!el.matches)return false;"
+                    + "return el.matches('.bg-hatch-voice-video-controls-fill,.shadow-hatch-voice-video-controls,button,[role=\"button\"]');"
+                    + "}"
+                    + "function findCallOverlay(){"
+                    + "var mark=document.querySelector('[data-hatch-voice-call-appearance],.bg-hatch-voice-video-stage-fill,.shadow-hatch-voice-video');"
+                    + "if(!mark)mark=document.querySelector('.bg-hatch-voice-video-controls-fill,.shadow-hatch-voice-video-controls');"
+                    + "if(!mark)return null;"
+                    + "var cur=mark,candidate=null;"
+                    + "for(var i=0;i<16&&cur&&cur!==document.body&&cur!==document.documentElement;i++){"
+                    + "if(cur.matches&&cur.matches('main,nav,header,aside,.hatch-chat-groupable-bubble,[role=\"log\"],[role=\"list\"]'))break;"
+                    + "if(cur.id==='__next'||cur.id==='root')break;"
+                    + "if(cur.querySelector&&cur.querySelector('main,nav,[role=\"log\"],.hatch-chat-groupable-bubble'))break;"
+                    + "if(!isVis(cur))break;"
+                    + "var r=cur.getBoundingClientRect();"
+                    + "var isDocked=cur.getAttribute('data-muse-call-dock')==='1';"
+                    + "if(!isDocked&&r.width>=window.innerWidth*0.92&&r.height>=window.innerHeight*0.86)break;"
+                    + "if(r.width>=64&&r.height>=64)candidate=cur;"
+                    + "cur=cur.parentElement;"
+                    + "}"
+                    + "if(!candidate||!isVis(candidate))return null;"
+                    + "var cr=candidate.getBoundingClientRect();"
+                    + "if(cr.width<64||cr.height<64)return null;"
+                    + "if(!candidate.querySelector('video,canvas')&&!mark.matches('[data-hatch-voice-call-appearance],.bg-hatch-voice-video-stage-fill'))return null;"
+                    + "if(cr.width>=window.innerWidth*0.92&&cr.height>=window.innerHeight*0.86&&candidate.getAttribute('data-muse-call-dock')!=='1')return null;"
+                    + "return candidate;"
+                    + "}"
+                    + "function unblockAncestors(callEl){"
+                    + "var anc=callEl.parentElement;"
+                    + "while(anc&&anc!==document.body&&anc!==document.documentElement){"
+                    + "var acs=getComputedStyle(anc);"
+                    + "if((acs.transform&&acs.transform!=='none')"
+                    + "||(acs.translate&&acs.translate!=='none')"
+                    + "||(acs.filter&&acs.filter!=='none')"
+                    + "||(acs.backdropFilter&&acs.backdropFilter!=='none')"
+                    + "||(acs.webkitBackdropFilter&&acs.webkitBackdropFilter!=='none')"
+                    + "||(acs.perspective&&acs.perspective!=='none')"
+                    + "||(acs.willChange&&acs.willChange.indexOf('transform')!==-1)"
+                    + "||(acs.contain&&acs.contain!=='none')){"
+                    + "if(anc.getAttribute('data-muse-call-dock-unblock')!=='1')anc.setAttribute('data-muse-call-dock-unblock','1');"
+                    + "}"
+                    + "anc=anc.parentElement;"
+                    + "}"
+                    + "}"
+                    + "function findTopHeaderProbe(callEl){"
+                    + "var btns=document.querySelectorAll('header button,button,[role=\"button\"]');"
+                    + "var probe=null,maxBottom=52;"
+                    + "for(var i=0;i<btns.length&&i<40;i++){"
+                    + "var b=btns[i];"
+                    + "if(callEl.contains(b)||!isVis(b))continue;"
+                    + "var r=b.getBoundingClientRect();"
+                    + "if(r.top>=-4&&r.top<76&&r.width>=20&&r.height>=20&&r.bottom<120){"
+                    + "if(r.bottom>maxBottom)maxBottom=r.bottom;"
+                    + "if(!probe&&r.left<100)probe=b;"
+                    + "}"
+                    + "}"
+                    + "return {probe:probe,maxBottom:maxBottom};"
+                    + "}"
+                    + "function findChatScroller(callEl){"
+                    + "var bubble=document.querySelector('.hatch-chat-groupable-bubble');"
+                    + "var el=bubble?bubble.parentElement:null;"
+                    + "while(el&&el!==document.documentElement){"
+                    + "if(!callEl.contains(el)&&!el.closest('nav,header,aside,[role=\"dialog\"]')){"
+                    + "var cs=getComputedStyle(el);"
+                    + "if(cs.overflowY==='auto'||cs.overflowY==='scroll'||cs.overflowY==='overlay'){"
+                    + "var r=el.getBoundingClientRect();"
+                    + "if(r.width>=window.innerWidth*0.65&&r.height>=window.innerHeight*0.25)return el;"
+                    + "}"
+                    + "}"
+                    + "el=el.parentElement;"
+                    + "}"
+                    + "var cands=document.querySelectorAll('main,[role=\"log\"],[role=\"list\"],main section,main div');"
+                    + "var best=null,bestScore=-1;"
+                    + "for(var i=0;i<cands.length&&i<120;i++){"
+                    + "var n=cands[i];"
+                    + "if(callEl.contains(n)||n.closest('.hatch-chat-groupable-bubble,nav,header,aside,[role=\"dialog\"]'))continue;"
+                    + "var ncs=getComputedStyle(n);"
+                    + "if(ncs.overflowY!=='auto'&&ncs.overflowY!=='scroll'&&ncs.overflowY!=='overlay')continue;"
+                    + "var nr=n.getBoundingClientRect();"
+                    + "if(nr.width<window.innerWidth*0.65||nr.height<window.innerHeight*0.25)continue;"
+                    + "var score=nr.height;"
+                    + "if(n.querySelector('.hatch-chat-groupable-bubble'))score+=10000;"
+                    + "if(n.getAttribute('role')==='log'||n.getAttribute('role')==='list')score+=5000;"
+                    + "if(score>bestScore){bestScore=score;best=n;}"
+                    + "}"
+                    + "return best;"
+                    + "}"
+                    + "function clearDockedState(){"
+                    + "var oldDocks=document.querySelectorAll('[data-muse-call-dock=\"1\"]');"
+                    + "for(var i=0;i<oldDocks.length;i++){"
+                    + "var d=oldDocks[i];"
+                    + "d.removeAttribute('data-muse-call-dock');d.removeAttribute('data-muse-call-entering');"
+                    + "delete d.dataset.museDockMode;delete d.dataset.museDockTop;delete d.dataset.museDockH;"
+                    + "d.style.removeProperty('top');d.style.removeProperty('height');d.style.removeProperty('border-radius');d.style.removeProperty('z-index');d.style.removeProperty('box-shadow');"
+                    + "}"
+                    + "var oldStages=document.querySelectorAll('[data-muse-call-dock-stage=\"1\"]');"
+                    + "for(var k=0;k<oldStages.length;k++)oldStages[k].removeAttribute('data-muse-call-dock-stage');"
+                    + "var oldUnblock=document.querySelectorAll('[data-muse-call-dock-unblock=\"1\"]');"
+                    + "for(var u=0;u<oldUnblock.length;u++)oldUnblock[u].removeAttribute('data-muse-call-dock-unblock');"
+                    + "var padded=document.querySelectorAll('[data-muse-call-pad=\"1\"]');"
+                    + "for(var j=0;j<padded.length;j++){"
+                    + "var s=padded[j];"
+                    + "s.style.paddingTop=s.dataset.museCallOrigPt||'';"
+                    + "s.style.scrollPaddingTop=s.dataset.museCallOrigSpt||'';"
+                    + "delete s.dataset.museCallOrigPt;delete s.dataset.museCallOrigSpt;delete s.dataset.museCallTargetPad;"
+                    + "s.removeAttribute('data-muse-call-pad');"
+                    + "}"
+                    + "}"
+                    + "function syncCallDock(){"
+                    + "if(obs)obs.disconnect();"
+                    + "try{"
+                    + "var callEl=findCallOverlay();"
+                    + "if(!callEl){clearDockedState();return;}"
+                    + "if(Math.abs(window.innerWidth-lastResizeW)>2||Math.abs(window.innerHeight-lastResizeH)>2){"
+                    + "lastResizeW=window.innerWidth;lastResizeH=window.innerHeight;delete callEl.dataset.museDockMode;"
+                    + "}"
+                    + "if(callEl.getAttribute('data-muse-call-dock')!=='1'){"
+                    + "callEl.setAttribute('data-muse-call-dock','1');"
+                    + "callEl.setAttribute('data-muse-call-entering','1');"
+                    + "setTimeout(function(){callEl.removeAttribute('data-muse-call-entering');},300);"
+                    + "}"
+                    + "var stages=callEl.querySelectorAll('.bg-hatch-voice-video-stage-fill,.shadow-hatch-voice-video,[data-hatch-voice-call-appearance]');"
+                    + "for(var i=0;i<stages.length;i++){"
+                    + "var stg=stages[i];"
+                    + "if(stg!==callEl&&!isCtrlEl(stg)&&!stg.closest('.bg-hatch-voice-video-controls-fill,.shadow-hatch-voice-video-controls')&&stg.getBoundingClientRect().height>=80&&stg.getAttribute('data-muse-call-dock-stage')!=='1'){"
+                    + "stg.setAttribute('data-muse-call-dock-stage','1');"
+                    + "}"
+                    + "}"
+                    + "var media=callEl.querySelector('video,canvas');"
+                    + "if(media){"
+                    + "var mp=media.parentElement;"
+                    + "while(mp&&mp!==callEl){"
+                    + "if(!isCtrlEl(mp)&&!mp.closest('.bg-hatch-voice-video-controls-fill,.shadow-hatch-voice-video-controls')&&(!mp.className||String(mp.className).indexOf('hatch-video-aspect-ratio')===-1)&&mp.getAttribute('data-muse-call-dock-stage')!=='1'){"
+                    + "mp.setAttribute('data-muse-call-dock-stage','1');"
+                    + "}"
+                    + "mp=mp.parentElement;"
+                    + "}"
+                    + "}"
+                    + "var vh=window.innerHeight||800;"
+                    + "var compactKbd=(vh<560);"
+                    + "if(!callEl.dataset.museDockMode){"
+                    + "callEl.style.setProperty('top','0px','important');"
+                    + "callEl.style.setProperty('height',compactKbd?'clamp(150px, 36dvh, 220px)':'clamp(180px, 43dvh, 430px)','important');"
+                    + "callEl.style.setProperty('border-radius','0 0 26px 26px','important');"
+                    + "callEl.style.setProperty('z-index','35','important');"
+                    + "callEl.style.setProperty('box-shadow','0 10px 28px rgba(0,0,0,0.28)','important');"
+                    + "var chkRect=callEl.getBoundingClientRect();"
+                    + "if(chkRect.width<window.innerWidth*0.88||chkRect.left>8||chkRect.top>120){unblockAncestors(callEl);}"
+                    + "var mode='overlay',topPx='0px';"
+                    + "var hdr=findTopHeaderProbe(callEl);"
+                    + "if(hdr.probe){"
+                    + "var pr=hdr.probe.getBoundingClientRect();"
+                    + "var hit=document.elementFromPoint(pr.left+pr.width/2,pr.top+pr.height/2);"
+                    + "if(hit&&(callEl===hit||callEl.contains(hit))){"
+                    + "callEl.style.setProperty('z-index','15','important');"
+                    + "var dr=callEl.getBoundingClientRect();"
+                    + "var hit2=document.elementFromPoint(pr.left+pr.width/2,pr.top+pr.height/2);"
+                    + "var stageHit=document.elementFromPoint(window.innerWidth/2,Math.max(0,dr.bottom-20));"
+                    + "var stageVisible=stageHit&&(callEl===stageHit||callEl.contains(stageHit));"
+                    + "if((hit2&&(callEl===hit2||callEl.contains(hit2)))||!stageVisible){"
+                    + "mode='below';topPx=Math.max(52,Math.round(hdr.maxBottom+4))+'px';"
+                    + "}else{mode='underHdr';}"
+                    + "}"
+                    + "}"
+                    + "callEl.dataset.museDockMode=mode;callEl.dataset.museDockTop=topPx;delete callEl.dataset.museDockH;"
+                    + "}"
+                    + "var m=callEl.dataset.museDockMode;"
+                    + "var targetH=m==='below'?(compactKbd?'clamp(140px, 33dvh, 200px)':'clamp(160px, 38dvh, 390px)'):(compactKbd?'clamp(150px, 36dvh, 220px)':'clamp(180px, 43dvh, 430px)');"
+                    + "if(callEl.dataset.museDockH!==targetH){"
+                    + "callEl.dataset.museDockH=targetH;"
+                    + "if(m==='below'){"
+                    + "callEl.style.setProperty('top',callEl.dataset.museDockTop||'56px','important');"
+                    + "callEl.style.setProperty('height',targetH,'important');"
+                    + "callEl.style.setProperty('border-radius','24px','important');"
+                    + "callEl.style.setProperty('z-index','35','important');"
+                    + "}else{"
+                    + "callEl.style.setProperty('top','0px','important');"
+                    + "callEl.style.setProperty('height',targetH,'important');"
+                    + "callEl.style.setProperty('border-radius','0 0 26px 26px','important');"
+                    + "callEl.style.setProperty('z-index',m==='underHdr'?'15':'35','important');"
+                    + "}"
+                    + "callEl.style.setProperty('box-shadow','0 10px 28px rgba(0,0,0,0.28)','important');"
+                    + "}"
+                    + "var dockRect=callEl.getBoundingClientRect();"
+                    + "if(dockRect.width<window.innerWidth*0.88||dockRect.left>8){unblockAncestors(callEl);dockRect=callEl.getBoundingClientRect();}"
+                    + "var scroller=findChatScroller(callEl);"
+                    + "if(scroller){"
+                    + "var maxSensiblePad=Math.round(vh*0.56);"
+                    + "var rawPad=Math.round(dockRect.bottom+10);"
+                    + "var targetPad=Math.max(150,Math.min(maxSensiblePad,rawPad>100?rawPad:Math.round(vh*0.44)));"
+                    + "if(scroller.dataset.museCallTargetPad!==String(targetPad)){"
+                    + "var prevPad=parseFloat(getComputedStyle(scroller).paddingTop)||0;"
+                    + "var wasActive=scroller.getAttribute('data-muse-call-pad')==='1';"
+                    + "if(!wasActive){"
+                    + "scroller.dataset.museCallOrigPt=scroller.style.paddingTop||'';"
+                    + "scroller.dataset.museCallOrigSpt=scroller.style.scrollPaddingTop||'';"
+                    + "}"
+                    + "scroller.dataset.museCallTargetPad=String(targetPad);"
+                    + "scroller.setAttribute('data-muse-call-pad','1');"
+                    + "scroller.style.setProperty('padding-top',targetPad+'px','important');"
+                    + "scroller.style.setProperty('scroll-padding-top',targetPad+'px','important');"
+                    + "if(!wasActive&&getComputedStyle(scroller).flexDirection!=='column-reverse'&&scroller.scrollTop>0){"
+                    + "var delta=targetPad-prevPad;"
+                    + "if(delta>0)scroller.scrollTop+=delta;"
+                    + "}"
+                    + "}"
+                    + "}"
+                    + "}catch(_){}"
+                    + "finally{startObs();}"
+                    + "}"
+                    + "function runSync(){rafId=0;lastRun=Date.now();syncCallDock();}"
+                    + "function scheduleSync(){"
+                    + "if(rafId||syncTimer)return;"
+                    + "var elapsed=Date.now()-lastRun;"
+                    + "if(elapsed>=80){rafId=requestAnimationFrame(runSync);return;}"
+                    + "syncTimer=setTimeout(function(){syncTimer=0;if(!rafId)rafId=requestAnimationFrame(runSync);},85-elapsed);"
+                    + "}"
+                    + "function startObs(){"
+                    + "var target=document.body||document.documentElement;"
+                    + "if(!target)return;"
+                    + "if(!obs)obs=new MutationObserver(scheduleSync);"
+                    + "try{obs.observe(target,{childList:true,subtree:true,attributes:true,attributeFilter:['data-hatch-voice-call-appearance','hidden']});}catch(_){}"
+                    + "}"
+                    + "window.addEventListener('resize',scheduleSync,{passive:true});"
+                    + "document.addEventListener('click',function(){setTimeout(scheduleSync,120);setTimeout(scheduleSync,450);},{passive:true,capture:true});"
+                    + "window.__museSyncCallDock=scheduleSync;"
+                    + "syncCallDock();"
                     + "}catch(_){}"
                     + "})();";
 
@@ -178,7 +724,7 @@ public class MainActivity extends AppCompatActivity
             "(function(){"
                     + "if(window.__museScrollHooked)return;"
                     + "window.__museScrollHooked=true;"
-                    + "var lastSent=null,lastHoriz=null,debTimer=null;"
+                    + "var lastSent=null,lastHoriz=null,debTimer=null,cachedScroller=null;"
                     + "function isElementScrolledFromTop(el){"
                     + "if(!el||el===document||el===document.body||el===document.documentElement)return false;"
                     + "var sh=el.scrollHeight,ch=el.clientHeight;"
@@ -192,6 +738,7 @@ public class MainActivity extends AppCompatActivity
                     + "function hasHorizontalScroller(target){"
                     + "var el=target;"
                     + "while(el&&el!==document&&el!==document.body&&el!==document.documentElement){"
+                    + "if(el.getAttribute&&(el.getAttribute('data-muse-call-dock')==='1'||el.hasAttribute('data-hatch-voice-call-appearance')))break;"
                     + "if(el.scrollWidth>el.clientWidth+6){"
                     + "var cs=getComputedStyle(el);"
                     + "if(cs.overflowX==='auto'||cs.overflowX==='scroll')return true;"
@@ -203,33 +750,40 @@ public class MainActivity extends AppCompatActivity
                     + "function checkUp(target){"
                     + "try{"
                     + "var up=(window.scrollY||window.pageYOffset||0)>1;"
+                    + "if(!up&&cachedScroller&&cachedScroller.isConnected){"
+                    + "if(isElementScrolledFromTop(cachedScroller)){up=true;}"
+                    + "}"
                     + "if(!up&&target){"
                     + "var el=target;"
-                    + "while(el&&el!==document){if(isElementScrolledFromTop(el)){up=true;break;}el=el.parentElement;}"
+                    + "while(el&&el!==document){if(isElementScrolledFromTop(el)){cachedScroller=el;up=true;break;}el=el.parentElement;}"
                     + "}"
                     + "if(!up){"
-                    + "var scrollers=document.querySelectorAll('main div,main section,[role=\"log\"],[role=\"list\"]');"
-                    + "for(var i=0;i<scrollers.length&&i<30;i++){if(isElementScrolledFromTop(scrollers[i])){up=true;break;}}"
+                    + "var scrollers=document.querySelectorAll('main,[role=\"log\"],[role=\"list\"],main section,main div');"
+                    + "for(var i=0;i<scrollers.length&&i<120;i++){if(isElementScrolledFromTop(scrollers[i])){cachedScroller=scrollers[i];up=true;break;}}"
                     + "}"
                     + "if(up!==lastSent&&window." + SCROLL_BRIDGE_NAME + "){lastSent=up;window." + SCROLL_BRIDGE_NAME + ".setCanScrollUp(up);}"
                     + "}catch(_){}"
                     + "}"
                     + "function scheduleSync(target){"
                     + "if(debTimer)clearTimeout(debTimer);"
-                    + "debTimer=setTimeout(function(){checkUp(target);},120);"
+                    + "debTimer=setTimeout(function(){debTimer=null;checkUp(target);},120);"
                     + "}"
                     + "document.addEventListener('touchstart',function(e){"
                     + "var horiz=hasHorizontalScroller(e.target);"
                     + "if(horiz!==lastHoriz&&window." + SCROLL_BRIDGE_NAME + "){lastHoriz=horiz;window." + SCROLL_BRIDGE_NAME + ".setHorizontalBlocked(horiz);}"
                     + "if(window.__museIsDrawerOpen&&window." + SCROLL_BRIDGE_NAME + "){window." + SCROLL_BRIDGE_NAME + ".setDrawerOpen(!!window.__museIsDrawerOpen());}"
                     + "var t=e.touches&&e.touches[0];"
-                    + "if(!t||t.clientY>window.innerHeight*0.28){"
+                    + "if(!t||t.clientY>window.innerHeight*0.16||(e.target&&e.target.closest&&e.target.closest('[data-muse-call-dock=\"1\"]'))){"
                     + "if(lastSent!==true&&window." + SCROLL_BRIDGE_NAME + "){lastSent=true;window." + SCROLL_BRIDGE_NAME + ".setCanScrollUp(true);}"
                     + "return;"
                     + "}"
                     + "checkUp(e.target);"
                     + "},{passive:true,capture:true});"
-                    + "document.addEventListener('scroll',function(e){scheduleSync(e.target);},{passive:true,capture:true});"
+                    + "document.addEventListener('scroll',function(e){"
+                    + "var t=e.target;"
+                    + "if(lastSent===true&&t&&t.scrollTop>16)return;"
+                    + "scheduleSync(t);"
+                    + "},{passive:true,capture:true});"
                     + "document.addEventListener('touchend',function(e){scheduleSync(e.target);},{passive:true,capture:true});"
                     + "})();";
 
@@ -294,68 +848,6 @@ public class MainActivity extends AppCompatActivity
                     + "},{passive:true,capture:true});"
                     + "})();";
 
-    private static final String JS_INSTALL_NOTIFICATION_BRIDGE =
-            "(function(){"
-                    + "var br=window." + NOTIFICATION_BRIDGE_NAME + ";"
-                    + "if(!br)return;"
-                    + "if(!window.__museNotifBridged){"
-                    + "window.__museNotifBridged=true;"
-                    + "function MuseNotification(title,opts){"
-                    + "opts=opts||{};"
-                    + "br.notify(String(title||'Muse'),String(opts.body||''),String(opts.tag||'muse-web'));"
-                    + "this.title=title;this.body=opts.body||'';this.tag=opts.tag||'';"
-                    + "}"
-                    + "MuseNotification.prototype.close=function(){};"
-                    + "Object.defineProperty(MuseNotification,'permission',{get:function(){"
-                    + "return br.isNotificationsGranted()?'granted':'default';"
-                    + "}});"
-                    + "MuseNotification.requestPermission=function(cb){"
-                    + "br.requestNotificationPermission();"
-                    + "var res=br.isNotificationsGranted()?'granted':'default';"
-                    + "if(typeof cb==='function')try{cb(res);}catch(_){}"
-                    + "return Promise.resolve(res);"
-                    + "};"
-                    + "try{window.Notification=MuseNotification;}catch(_){}"
-                    + "}"
-                    + "if(window.__museBgObserverInstalled)return;"
-                    + "window.__museBgObserverInstalled=true;"
-                    + "window.__museExtractLatest=function(){"
-                    + "try{"
-                    + "var toasts=document.querySelectorAll('[role=\"status\"],[role=\"alert\"],[data-sonner-toast]');"
-                    + "if(toasts.length){var tt=(toasts[toasts.length-1].innerText||'').trim();if(tt.length>=4)return tt.slice(0,220);}"
-                    + "var msgs=document.querySelectorAll('main article,main [role=\"article\"],main [data-message-author-role=\"assistant\"],main [class*=\"message\"],main [role=\"listitem\"]');"
-                    + "for(var i=msgs.length-1;i>=0;i--){var tx=(msgs[i].innerText||'').trim();if(tx.length>=4)return tx.slice(0,220);}"
-                    + "}catch(_){}"
-                    + "return '';"
-                    + "};"
-                    + "window.__museLastBgText='';window.__museLastNotified='';window.__museLastTitle=document.title||'';"
-                    + "var timer=null,obs=null;"
-                    + "function scheduleCheck(){"
-                    + "if(!window.__museInBackground)return;"
-                    + "if(timer)clearTimeout(timer);"
-                    + "timer=setTimeout(function(){"
-                    + "if(!window.__museInBackground)return;"
-                    + "var latest=window.__museExtractLatest();"
-                    + "var titleChanged=(document.title&&document.title!==window.__museLastTitle);"
-                    + "if(latest&&latest!==window.__museLastBgText&&latest!==window.__museLastNotified){"
-                    + "window.__museLastNotified=latest;window.__museLastBgText=latest;br.notify('Muse',latest,'muse-bg-msg');"
-                    + "}else if(titleChanged){"
-                    + "window.__museLastTitle=document.title;br.notify(document.title,'New update in Muse','muse-bg-title');"
-                    + "}"
-                    + "},1200);"
-                    + "}"
-                    + "window.__museStartBgObserver=function(){"
-                    + "var root=document.body||document.documentElement;"
-                    + "if(!root)return;"
-                    + "if(!obs){obs=new MutationObserver(scheduleCheck);}"
-                    + "try{obs.observe(root,{childList:true,subtree:true,characterData:true});}catch(_){}"
-                    + "};"
-                    + "window.__museStopBgObserver=function(){"
-                    + "if(timer){clearTimeout(timer);timer=null;}"
-                    + "if(obs){try{obs.disconnect();}catch(_){}}"
-                    + "};"
-                    + "})();";
-
     private static final String JS_INSPECT_PAGE_STATE =
             "(function(){"
                     + "try{"
@@ -410,6 +902,10 @@ public class MainActivity extends AppCompatActivity
     private volatile boolean jsCanScrollUp = false;
     private volatile boolean jsHorizontalBlocked = false;
     private volatile boolean jsDrawerOpen = false;
+    private int currentRootBgColor = Color.TRANSPARENT;
+    private ValueAnimator rootBgAnimator;
+    private Insets lastSysInsets = Insets.NONE;
+    private boolean isImeAnimating = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -442,6 +938,11 @@ public class MainActivity extends AppCompatActivity
         setupBackNavigation();
 
         permissionCoordinator = new PermissionCoordinator(this);
+        ((MuseApplication) getApplication()).setForegroundUiState(
+                true,
+                permissionCoordinator,
+                () -> MuseBackgroundService.startIfAuthenticated(this)
+        );
         downloadHelper = new BlobDownloadHelper(this, permissionCoordinator);
         chromeClient = new MuseWebChromeClient(this, permissionCoordinator, this::onWebProgress);
         preloadCoordinator = new BackgroundPreloadCoordinator(this, preloadContainer);
@@ -476,12 +977,21 @@ public class MainActivity extends AppCompatActivity
     @Override
     protected void onStart() {
         super.onStart();
+        MuseApplication app = (MuseApplication) getApplication();
+        app.setForegroundUiState(
+                true,
+                permissionCoordinator,
+                () -> MuseBackgroundService.startIfAuthenticated(this)
+        );
         if (mainWebView != null) {
             mainWebView.onResume();
             mainWebView.evaluateJavascript(
                     "window.__museInBackground=false;if(window.__museStopBgObserver)window.__museStopBgObserver();",
                     null
             );
+        }
+        if (isAuthenticatedDom) {
+            MuseBackgroundService.startIfAuthenticated(this);
         }
         if (preloadCoordinator != null) {
             preloadCoordinator.resume();
@@ -491,7 +1001,7 @@ public class MainActivity extends AppCompatActivity
     @Override
     protected void onPause() {
         super.onPause();
-        CookieManager.getInstance().flush();
+        MuseAssetCache.flushCookiesAsync();
         if (mainWebView != null) {
             SnapshotManager.saveLastUrl(this, mainWebView.getUrl(), isAuthenticatedDom);
         }
@@ -500,16 +1010,16 @@ public class MainActivity extends AppCompatActivity
     @Override
     protected void onStop() {
         super.onStop();
+        ((MuseApplication) getApplication()).setForegroundUiState(false, null, null);
         if (preloadCoordinator != null) {
             preloadCoordinator.pause();
         }
         if (mainWebView != null) {
             if (isAuthenticatedDom) {
+                MuseBackgroundService.startIfAuthenticated(this);
                 mainWebView.evaluateJavascript(
                         "window.__museInBackground=true;"
-                                + "if(window.__museExtractLatest){window.__museLastBgText=window.__museExtractLatest();}"
-                                + "window.__museLastTitle=document.title||'';"
-                                + "if(window.__museStartBgObserver)window.__museStartBgObserver();",
+                                + "if(window.__museStartBgObserver)window.__museStartBgObserver(false);",
                         null
                 );
             } else {
@@ -522,15 +1032,27 @@ public class MainActivity extends AppCompatActivity
     protected void onDestroy() {
         super.onDestroy();
         mainHandler.removeCallbacksAndMessages(null);
+        if (rootBgAnimator != null) {
+            rootBgAnimator.cancel();
+            rootBgAnimator = null;
+        }
         unregisterConnectivityObserver();
-        MuseMessageDispatcher.updateWebViewState(null, false);
+        if (mainWebView != null) {
+            try {
+                mainWebView.removeJavascriptInterface(SCROLL_BRIDGE_NAME);
+                mainWebView.removeJavascriptInterface(BlobDownloadHelper.JS_BRIDGE_NAME);
+            } catch (Throwable ignored) {
+            }
+        }
         if (chromeClient != null) {
             chromeClient.clearPendingFileCallback();
         }
         if (preloadCoordinator != null) {
             preloadCoordinator.destroy();
         }
-        ((MuseApplication) getApplication()).detachMainWebView();
+        boolean keepAlive = (isAuthenticatedDom || MuseAssetCache.hasAuthenticatedSession(this))
+                && ai.muse.app.notify.MuseNotificationHelper.hasNotificationPermission(this);
+        ((MuseApplication) getApplication()).detachMainWebView(keepAlive);
     }
 
     private void attachMainWebView(String overrideUrl, boolean lastDark) {
@@ -540,7 +1062,6 @@ public class MainActivity extends AppCompatActivity
         mainWebView.setWebViewClient(webViewClient);
         mainWebView.setWebChromeClient(chromeClient);
         mainWebView.addJavascriptInterface(new ScrollBridge(), SCROLL_BRIDGE_NAME);
-        mainWebView.addJavascriptInterface(new NotificationBridge(), NOTIFICATION_BRIDGE_NAME);
         downloadHelper.attachBridge(mainWebView);
         mainWebView.setDownloadListener((url, userAgent, contentDisposition, mimeType, length) ->
                 downloadHelper.handleDownload(mainWebView, url, userAgent, contentDisposition, mimeType)
@@ -555,17 +1076,18 @@ public class MainActivity extends AppCompatActivity
                 )
         );
 
-        MuseMessageDispatcher.updateWebViewState(mainWebView, isAuthenticatedDom);
-
         if (overrideUrl != null) {
+            MuseMessageDispatcher.updateWebViewState(mainWebView, isAuthenticatedDom);
             startLaunchSplash(lastDark);
             mainWebView.loadUrl(overrideUrl);
         } else if (mainWebView.getUrl() == null || mainWebView.getUrl().isEmpty()) {
+            MuseMessageDispatcher.updateWebViewState(mainWebView, isAuthenticatedDom);
             startLaunchSplash(lastDark);
             mainWebView.loadUrl(SnapshotManager.getStartUrl(this));
         } else {
             splashDismissed = true;
             launchSplash.setVisibility(View.GONE);
+            injectPageHelpers(mainWebView);
             inspectPageAuthAndTheme(mainWebView, mainWebView.getUrl());
         }
     }
@@ -623,6 +1145,20 @@ public class MainActivity extends AppCompatActivity
             mainHandler.removeCallbacks(hydrationPollRunnable);
             hydrationPollRunnable = null;
         }
+        if (mainWebView != null && launchSplash.getVisibility() == View.VISIBLE) {
+            mainWebView.animate().cancel();
+            mainWebView.setAlpha(0.86f);
+            mainWebView.setScaleX(0.985f);
+            mainWebView.setScaleY(0.985f);
+            mainWebView.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(300L)
+                    .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                    .withLayer()
+                    .start();
+        }
         launchSplash.dismissAnimated(null);
     }
 
@@ -632,8 +1168,11 @@ public class MainActivity extends AppCompatActivity
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
             );
             Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            lastSysInsets = sys;
 
-            swipeRefreshLayout.setPadding(sys.left, sys.top, sys.right, ime.bottom);
+            if (!isImeAnimating) {
+                swipeRefreshLayout.setPadding(sys.left, sys.top, sys.right, ime.bottom);
+            }
             edgeSwipeOverlay.setPadding(sys.left, sys.top, sys.right, 0);
             launchSplash.setPadding(sys.left, sys.top, sys.right, sys.bottom);
             swipeRefreshLayout.setProgressViewOffset(false, dpToPx(8), dpToPx(56));
@@ -650,6 +1189,43 @@ public class MainActivity extends AppCompatActivity
                     .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
                     .build();
         });
+
+        ViewCompat.setWindowInsetsAnimationCallback(
+                root,
+                new WindowInsetsAnimationCompat.Callback(
+                        WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                    @Override
+                    public void onPrepare(@NonNull WindowInsetsAnimationCompat animation) {
+                        if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0) {
+                            isImeAnimating = true;
+                        }
+                    }
+
+                    @NonNull
+                    @Override
+                    public WindowInsetsCompat onProgress(
+                            @NonNull WindowInsetsCompat insets,
+                            @NonNull List<WindowInsetsAnimationCompat> runningAnimations) {
+                        if (isImeAnimating) {
+                            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+                            swipeRefreshLayout.setPadding(
+                                    lastSysInsets.left,
+                                    lastSysInsets.top,
+                                    lastSysInsets.right,
+                                    ime.bottom
+                            );
+                        }
+                        return insets;
+                    }
+
+                    @Override
+                    public void onEnd(@NonNull WindowInsetsAnimationCompat animation) {
+                        if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0) {
+                            isImeAnimating = false;
+                        }
+                    }
+                }
+        );
     }
 
     private void setupPullToRefresh() {
@@ -672,7 +1248,7 @@ public class MainActivity extends AppCompatActivity
         MuseAssetCache.invalidatePageEntry(this, url);
         mainWebView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
         hasMainFrameError = false;
-        offlineBanner.setVisibility(View.GONE);
+        hideOfflineBanner();
         scheduleRefreshTimeout();
         if (url != null && !url.isEmpty()) {
             mainWebView.reload();
@@ -752,8 +1328,9 @@ public class MainActivity extends AppCompatActivity
         if (mainWebView != null) {
             mainWebView.animate()
                     .translationX(0f)
-                    .setDuration(190L)
-                    .setInterpolator(new DecelerateInterpolator())
+                    .setDuration(220L)
+                    .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                    .withLayer()
                     .start();
             if (triggered) {
                 if (rightward) {
@@ -794,10 +1371,11 @@ public class MainActivity extends AppCompatActivity
                 SnapshotManager.clearState(this);
                 MuseAssetCache.setAuthenticatedSession(this, false);
                 MuseAssetCache.clearPageCache(this);
+                MuseBackgroundService.stop(this);
             }
         }
         if (MuseWebViewFactory.isNetworkAvailable(this)) {
-            offlineBanner.setVisibility(View.GONE);
+            hideOfflineBanner();
         }
     }
 
@@ -810,7 +1388,7 @@ public class MainActivity extends AppCompatActivity
     public void onPageFinished(WebView view, String url) {
         stopRefreshingIndicator();
         if (!hasMainFrameError) {
-            offlineBanner.setVisibility(View.GONE);
+            hideOfflineBanner();
         }
 
         injectPageHelpers(view);
@@ -821,11 +1399,19 @@ public class MainActivity extends AppCompatActivity
     }
 
     private void injectPageHelpers(WebView view) {
-        view.evaluateJavascript(JS_INSTALL_NATIVE_POLISH, null);
-        view.evaluateJavascript(JS_INSTALL_DRAWER_HELPERS, null);
-        view.evaluateJavascript(JS_INSTALL_SCROLL_PROBE, null);
-        view.evaluateJavascript(JS_INSTALL_AUTO_HIDE_IME, null);
-        view.evaluateJavascript(JS_INSTALL_NOTIFICATION_BRIDGE, null);
+        String batched = "if(!window.__museAllHelpersV3){window.__museAllHelpersV3=1;"
+                + JS_INSTALL_NATIVE_POLISH
+                + JS_INSTALL_MESSAGE_ACTIONS_LAYOUT
+                + JS_INSTALL_CALL_DOCK
+                + JS_INSTALL_DRAWER_HELPERS
+                + JS_INSTALL_SCROLL_PROBE
+                + JS_INSTALL_AUTO_HIDE_IME
+                + MuseNotificationBridge.JS_INSTALL_NOTIFICATION_BRIDGE
+                + "}else{"
+                + "if(window.__museAlignMsgActions)window.__museAlignMsgActions();"
+                + "if(window.__museSyncCallDock)window.__museSyncCallDock();"
+                + "}";
+        view.evaluateJavascript(batched, null);
     }
 
     private void inspectPageAuthAndTheme(WebView view, String url) {
@@ -865,6 +1451,7 @@ public class MainActivity extends AppCompatActivity
                     );
                 }
                 requestNotificationsOnceAfterLogin();
+                MuseBackgroundService.startIfAuthenticated(this);
                 if (preloadCoordinator != null) {
                     preloadCoordinator.resume();
                     preloadCoordinator.onPrimaryPageReady(view, url, true);
@@ -873,6 +1460,7 @@ public class MainActivity extends AppCompatActivity
                 if (MuseUrls.isLoginOrAuthPage(uri)) {
                     MuseAssetCache.setAuthenticatedSession(this, false);
                     MuseAssetCache.clearPageCache(this);
+                    MuseBackgroundService.stop(this);
                 }
                 if (preloadCoordinator != null) {
                     preloadCoordinator.resume();
@@ -900,7 +1488,11 @@ public class MainActivity extends AppCompatActivity
         prefs.edit().putBoolean(KEY_ASKED_NOTIFICATIONS, true).apply();
         permissionCoordinator.requestIfNeeded(
                 new String[]{Manifest.permission.POST_NOTIFICATIONS},
-                granted -> { }
+                granted -> {
+                    if (granted) {
+                        MuseBackgroundService.startIfAuthenticated(this);
+                    }
+                }
         );
     }
 
@@ -929,7 +1521,25 @@ public class MainActivity extends AppCompatActivity
 
     private void updateSystemBarAppearance(boolean lightBackground, int statusBarBgColor) {
         if (rootContainer != null) {
-            rootContainer.setBackgroundColor(statusBarBgColor);
+            if (rootBgAnimator != null) {
+                rootBgAnimator.cancel();
+                rootBgAnimator = null;
+            }
+            if (currentRootBgColor == Color.TRANSPARENT || currentRootBgColor == statusBarBgColor) {
+                currentRootBgColor = statusBarBgColor;
+                rootContainer.setBackgroundColor(statusBarBgColor);
+            } else {
+                int startColor = currentRootBgColor;
+                rootBgAnimator = ValueAnimator.ofObject(new ArgbEvaluator(), startColor, statusBarBgColor);
+                rootBgAnimator.setDuration(220L);
+                rootBgAnimator.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
+                rootBgAnimator.addUpdateListener(anim -> {
+                    int c = (int) anim.getAnimatedValue();
+                    currentRootBgColor = c;
+                    rootContainer.setBackgroundColor(c);
+                });
+                rootBgAnimator.start();
+            }
         }
         WindowInsetsControllerCompat controller =
                 WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
@@ -945,8 +1555,48 @@ public class MainActivity extends AppCompatActivity
         dismissLaunchSplash();
         stopRefreshingIndicator();
         if (!MuseWebViewFactory.isNetworkAvailable(this)) {
-            offlineBanner.setVisibility(View.VISIBLE);
+            showOfflineBanner();
         }
+    }
+
+    private void showOfflineBanner() {
+        if (offlineBanner == null || offlineBanner.getVisibility() == View.VISIBLE) {
+            return;
+        }
+        offlineBanner.animate().setListener(null).cancel();
+        offlineBanner.setVisibility(View.VISIBLE);
+        offlineBanner.setAlpha(0f);
+        offlineBanner.setTranslationY(-dpToPx(24));
+        offlineBanner.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(220L)
+                .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                .withLayer()
+                .start();
+    }
+
+    private void hideOfflineBanner() {
+        if (offlineBanner == null || offlineBanner.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        offlineBanner.animate().setListener(null).cancel();
+        offlineBanner.animate()
+                .alpha(0f)
+                .translationY(-dpToPx(20))
+                .setDuration(180L)
+                .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withLayer()
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        offlineBanner.setVisibility(View.GONE);
+                        offlineBanner.setTranslationY(0f);
+                        offlineBanner.setAlpha(1f);
+                        offlineBanner.animate().setListener(null);
+                    }
+                })
+                .start();
     }
 
     @Override
@@ -969,7 +1619,7 @@ public class MainActivity extends AppCompatActivity
                 mainHandler.post(() -> {
                     if (mainWebView != null) {
                         MuseWebViewFactory.updateCacheModeForNetwork(mainWebView);
-                        offlineBanner.setVisibility(View.GONE);
+                        hideOfflineBanner();
                         if (hasMainFrameError && mainWebView.getContentHeight() <= 0) {
                             performManualRefresh();
                         }
@@ -984,7 +1634,7 @@ public class MainActivity extends AppCompatActivity
                         MuseWebViewFactory.updateCacheModeForNetwork(mainWebView);
                     }
                     if (!MuseWebViewFactory.isNetworkAvailable(MainActivity.this)) {
-                        offlineBanner.setVisibility(View.VISIBLE);
+                        showOfflineBanner();
                     }
                 });
             }
@@ -1088,30 +1738,6 @@ public class MainActivity extends AppCompatActivity
         @JavascriptInterface
         public void hideKeyboard() {
             mainHandler.post(MainActivity.this::hideSoftKeyboard);
-        }
-    }
-
-    private final class NotificationBridge {
-        @JavascriptInterface
-        public void notify(String title, String body, String tag) {
-            mainHandler.post(() ->
-                    MuseNotificationHelper.showNotification(MainActivity.this, title, body, tag)
-            );
-        }
-
-        @JavascriptInterface
-        public boolean isNotificationsGranted() {
-            return MuseNotificationHelper.hasNotificationPermission(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public void requestNotificationPermission() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                mainHandler.post(() -> permissionCoordinator.requestIfNeeded(
-                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
-                        granted -> { }
-                ));
-            }
         }
     }
 }
