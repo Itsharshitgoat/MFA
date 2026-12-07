@@ -9,6 +9,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import androidx.annotation.Nullable;
 import ai.muse.app.web.MuseUrls;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -31,6 +33,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Persistent RAM + disk cache for muse.ai immutable static assets, CDN media,
@@ -58,8 +61,21 @@ public final class MuseAssetCache {
     private static final Set<String> IN_FLIGHT_PREFETCH = ConcurrentHashMap.newKeySet();
     private static final ExecutorService DISK_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final ExecutorService PREFETCH_EXECUTOR = Executors.newFixedThreadPool(3);
+    private static final AtomicInteger DISK_WRITE_COUNT = new AtomicInteger(0);
 
     private MuseAssetCache() {
+    }
+
+    /**
+     * Flushes Chromium WebView cookies asynchronously so UI and page commits do not stall.
+     */
+    public static void flushCookiesAsync() {
+        DISK_EXECUTOR.execute(() -> {
+            try {
+                CookieManager.getInstance().flush();
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     public static void setAuthenticatedSession(Context context, boolean authenticated) {
@@ -274,8 +290,8 @@ public final class MuseAssetCache {
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setRequestMethod("GET");
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(12000);
+            conn.setConnectTimeout(4500);
+            conn.setReadTimeout(7000);
             conn.setInstanceFollowRedirects(true);
             int code = conn.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) {
@@ -317,8 +333,8 @@ public final class MuseAssetCache {
             }
             conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setRequestMethod("GET");
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(12000);
+            conn.setConnectTimeout(4500);
+            conn.setReadTimeout(7000);
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("Cookie", cookies);
             if (userAgent != null && !userAgent.isEmpty()) {
@@ -450,7 +466,8 @@ public final class MuseAssetCache {
             byte[] cspBytes = asset.csp != null
                     ? asset.csp.getBytes(StandardCharsets.UTF_8)
                     : new byte[0];
-            try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(tmp))) {
+            try (DataOutputStream dos = new DataOutputStream(
+                    new BufferedOutputStream(new FileOutputStream(tmp), 32768))) {
                 dos.writeInt(0x4D555332); // Magic v2
                 dos.writeInt(mimeBytes.length);
                 dos.write(mimeBytes);
@@ -469,7 +486,9 @@ public final class MuseAssetCache {
                     tmp.delete();
                 }
             }
-            pruneDiskCacheIfNeeded(new File(appContext.getCacheDir(), ASSET_CACHE_DIR));
+            if ((DISK_WRITE_COUNT.incrementAndGet() % 24) == 0) {
+                pruneDiskCacheIfNeeded(new File(appContext.getCacheDir(), ASSET_CACHE_DIR));
+            }
         });
     }
 
@@ -478,7 +497,8 @@ public final class MuseAssetCache {
         if (!file.exists() || file.length() < 16 || file.length() > MAX_SINGLE_ASSET_BYTES + 65536) {
             return null;
         }
-        try (DataInputStream dis = new DataInputStream(new FileInputStream(file))) {
+        try (DataInputStream dis = new DataInputStream(
+                new BufferedInputStream(new FileInputStream(file), 32768))) {
             int magic = dis.readInt();
             if (magic != 0x4D555332) {
                 return null;
@@ -505,8 +525,6 @@ public final class MuseAssetCache {
             }
             byte[] payload = new byte[dataLen];
             dis.readFully(payload);
-            //noinspection ResultOfMethodCallIgnored
-            file.setLastModified(System.currentTimeMillis());
             return new CachedAsset(new String(mimeBuf, StandardCharsets.UTF_8), csp, payload);
         } catch (Throwable ignored) {
             return null;
