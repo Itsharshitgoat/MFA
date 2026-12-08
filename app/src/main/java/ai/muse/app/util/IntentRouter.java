@@ -1,5 +1,6 @@
 package ai.muse.app.util;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -40,6 +41,12 @@ public final class IntentRouter {
     private static boolean handleIntentScheme(Context context, String rawUrl) {
         try {
             Intent intent = Intent.parseUri(rawUrl, Intent.URI_INTENT_SCHEME);
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            intent.setComponent(null);
+            intent.setSelector(null);
+            if (!(context instanceof Activity)) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
             if (intent.resolveActivity(context.getPackageManager()) != null) {
                 context.startActivity(intent);
                 return true;
@@ -59,6 +66,9 @@ public final class IntentRouter {
             CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder()
                     .setShowTitle(true)
                     .build();
+            if (!(context instanceof Activity)) {
+                customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
             customTabsIntent.launchUrl(context, uri);
             return true;
         } catch (Throwable ignored) {

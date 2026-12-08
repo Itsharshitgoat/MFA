@@ -17,7 +17,7 @@ public class NotificationReplyReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (intent == null) {
+        if (intent == null || !ACTION_REPLY.equals(intent.getAction())) {
             return;
         }
         Bundle remoteInput = RemoteInput.getResultsFromIntent(intent);

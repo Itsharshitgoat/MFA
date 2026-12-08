@@ -111,18 +111,99 @@ public class MainActivity extends AppCompatActivity
                     + "st.textContent='"
                     + "html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;}"
                     + "button,a,nav,[role=\"button\"],[role=\"tab\"],[role=\"tablist\"]{-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;}"
-                    + "button,[role=\"button\"],[role=\"tab\"]{transition:scale 120ms cubic-bezier(0.22,1,0.36,1),opacity 120ms ease;}"
+                    + "button,[role=\"button\"],[role=\"tab\"]{transition:scale 110ms cubic-bezier(0.22,1,0.36,1);}"
                     + "button:active,[role=\"button\"]:active,[role=\"tab\"]:active{scale:0.95!important;}"
                     + "@keyframes museFadeSlideUp{from{opacity:0;transform:translate3d(0,10px,0) scale(0.985);}to{opacity:1;transform:translate3d(0,0,0) scale(1);}}"
                     + "@keyframes musePopIn{from{opacity:0;transform:scale(0.95) translate3d(0,6px,0);}to{opacity:1;transform:scale(1) translate3d(0,0,0);}}"
-                    + "@keyframes museDrawerSlideIn{from{opacity:0.75;transform:translate3d(-24px,0,0);}to{opacity:1;transform:translate3d(0,0,0);}}"
-                    + "@keyframes museCallDockIn{from{opacity:0.65;transform:translate3d(0,-24px,0) scale(0.97);}to{opacity:1;transform:translate3d(0,0,0) scale(1);}}"
+                    + "@keyframes museDrawerSlideIn{from{opacity:0.75;transform:translate3d(-28px,0,0);}to{opacity:1;transform:translate3d(0,0,0);}}"
+                    + "@keyframes museDrawerRightIn{from{opacity:0.75;transform:translate3d(28px,0,0);}to{opacity:1;transform:translate3d(0,0,0);}}"
+                    + "@keyframes museBottomSheetIn{from{opacity:0.85;transform:translate3d(0,100%,0);}to{opacity:1;transform:translate3d(0,0,0);}}"
+                    + "@keyframes museTopSheetIn{from{opacity:0.85;transform:translate3d(0,-100%,0);}to{opacity:1;transform:translate3d(0,0,0);}}"
+                    + "@keyframes museCallDockIn{from{opacity:0;transform:translate3d(0,-20px,0) scale(0.985);}to{opacity:1;transform:translate3d(0,0,0) scale(1);}}"
                     + "[data-muse-msg-anim=\"1\"]{animation:museFadeSlideUp 240ms cubic-bezier(0.22,1,0.36,1) both;}"
-                    + "[role=\"menu\"],[data-slot=\"popover-content\"][data-state=\"open\"],[data-slot=\"dialog-content\"][data-state=\"open\"]{animation:musePopIn 200ms cubic-bezier(0.22,1,0.36,1) both;}"
-                    + "[data-slot=\"sheet-content\"][data-state=\"open\"],[data-slot=\"drawer-content\"][data-state=\"open\"]{animation:museDrawerSlideIn 250ms cubic-bezier(0.22,1,0.36,1) both;}"
-                    + "@media (prefers-reduced-motion:reduce){[data-muse-msg-anim=\"1\"],[data-muse-call-entering=\"1\"],[role=\"menu\"],[data-slot=\"popover-content\"][data-state=\"open\"],[data-slot=\"dialog-content\"][data-state=\"open\"],[data-slot=\"sheet-content\"][data-state=\"open\"],[data-slot=\"drawer-content\"][data-state=\"open\"]{animation:none!important;}button,[role=\"button\"],[role=\"tab\"]{transition:none!important;}}"
+                    + "[role=\"menu\"],[data-slot=\"popover-content\"][data-state=\"open\"]{animation:musePopIn 200ms cubic-bezier(0.22,1,0.36,1) both;}"
+                    + "[data-muse-sheet-anim=\"1\"][data-muse-dir=\"bottom\"]{will-change:transform,opacity;animation:museBottomSheetIn 260ms cubic-bezier(0.22,1,0.36,1) backwards!important;}"
+                    + "[data-muse-sheet-anim=\"1\"][data-muse-dir=\"top\"]{will-change:transform,opacity;animation:museTopSheetIn 240ms cubic-bezier(0.22,1,0.36,1) backwards!important;}"
+                    + "[data-muse-sheet-anim=\"1\"][data-muse-dir=\"left\"]{will-change:transform,opacity;animation:museDrawerSlideIn 240ms cubic-bezier(0.22,1,0.36,1) backwards!important;}"
+                    + "[data-muse-sheet-anim=\"1\"][data-muse-dir=\"right\"]{will-change:transform,opacity;animation:museDrawerRightIn 240ms cubic-bezier(0.22,1,0.36,1) backwards!important;}"
+                    + "[data-muse-sheet-anim=\"1\"][data-muse-dir=\"center\"]{will-change:transform,opacity;animation:musePopIn 200ms cubic-bezier(0.22,1,0.36,1) backwards!important;}"
+                    + "[data-muse-sheet-anim=\"0\"][data-state=\"open\"]{animation:none!important;}"
+                    + "@media (prefers-reduced-motion:reduce){[data-muse-msg-anim=\"1\"],[data-muse-call-entering=\"1\"],[data-muse-sheet-anim=\"1\"],[role=\"menu\"],[data-slot=\"popover-content\"][data-state=\"open\"]{animation:none!important;}button,[role=\"button\"],[role=\"tab\"]{transition:none!important;}}"
                     + "';"
                     + "(document.head||document.documentElement).appendChild(st);"
+                    + "}"
+                    + "if(!window.__museSheetSpatialInstalled){"
+                    + "window.__museSheetSpatialInstalled=true;"
+                    + "var SHEET_SEL='[data-slot=\"sheet-content\"],[data-slot=\"drawer-content\"],[data-slot=\"dialog-content\"],[data-vaul-drawer],[role=\"dialog\"]';"
+                    + "var animSeq=0;"
+                    + "function detectDir(el){"
+                    + "var vaul=el.getAttribute('data-vaul-drawer-direction')||el.getAttribute('data-side');"
+                    + "if(vaul==='bottom'||vaul==='top'||vaul==='left'||vaul==='right')return vaul;"
+                    + "var cls=typeof el.className==='string'?el.className:'';"
+                    + "if(/\\bslide-in-from-bottom\\b/.test(cls))return 'bottom';"
+                    + "if(/\\bslide-in-from-top\\b/.test(cls))return 'top';"
+                    + "if(/\\bslide-in-from-left\\b/.test(cls))return 'left';"
+                    + "if(/\\bslide-in-from-right\\b/.test(cls))return 'right';"
+                    + "if(/\\bbottom-0\\b/.test(cls)&&!/\\btop-0\\b/.test(cls))return 'bottom';"
+                    + "var r=el.getBoundingClientRect();"
+                    + "var vw=window.innerWidth||360,vh=window.innerHeight||800;"
+                    + "if(r.width>=vw*0.82&&r.top>20&&(r.bottom>=vh-24||r.top>=vh*0.25))return 'bottom';"
+                    + "if(r.width>=vw*0.82&&r.top<=24&&r.bottom<vh*0.85)return 'top';"
+                    + "if(r.left<=16&&r.height>=vh*0.5&&r.width<vw*0.92)return 'left';"
+                    + "if(r.right>=vw-16&&r.height>=vh*0.5&&r.width<vw*0.92&&r.left>20)return 'right';"
+                    + "return 'center';"
+                    + "}"
+                    + "function bindSheet(el){"
+                    + "if(!el||el.nodeType!==1||!el.matches||!el.matches(SHEET_SEL))return;"
+                    + "var state=el.getAttribute('data-state');"
+                    + "if(state==='closed'){el.removeAttribute('data-muse-sheet-anim');return;}"
+                    + "if(el.parentElement&&el.parentElement.closest&&el.parentElement.closest('[data-muse-dir]'))return;"
+                    + "var inner=el.querySelector('[data-slot=\"sheet-content\"],[data-slot=\"drawer-content\"],[data-slot=\"dialog-content\"]');"
+                    + "if(inner&&inner!==el){bindSheet(inner);return;}"
+                    + "if(el.getAttribute('data-muse-sheet-anim'))return;"
+                    + "var dir=detectDir(el);"
+                    + "var gen=String(++animSeq);"
+                    + "el.dataset.museAnimGen=gen;"
+                    + "el.setAttribute('data-muse-dir',dir);"
+                    + "el.setAttribute('data-muse-sheet-anim','1');"
+                    + "var clearAnim=function(){"
+                    + "if(el.dataset.museAnimGen===gen&&el.getAttribute('data-muse-sheet-anim')==='1'){"
+                    + "el.setAttribute('data-muse-sheet-anim','0');"
+                    + "}"
+                    + "el.removeEventListener('animationend',onAnimEnd);"
+                    + "};"
+                    + "function onAnimEnd(e){if(e&&e.target===el)clearAnim();}"
+                    + "el.addEventListener('animationend',onAnimEnd);"
+                    + "el.addEventListener('pointerdown',clearAnim,{once:true,passive:true});"
+                    + "el.addEventListener('touchstart',clearAnim,{once:true,passive:true});"
+                    + "setTimeout(clearAnim,320);"
+                    + "}"
+                    + "function scanNode(node){"
+                    + "if(!node||node.nodeType!==1)return;"
+                    + "if(node.matches&&node.matches(SHEET_SEL))bindSheet(node);"
+                    + "if(node.querySelectorAll){"
+                    + "var list=node.querySelectorAll(SHEET_SEL);"
+                    + "for(var i=0;i<list.length;i++)bindSheet(list[i]);"
+                    + "}"
+                    + "}"
+                    + "var sheetObs=new MutationObserver(function(muts){"
+                    + "for(var i=0;i<muts.length;i++){"
+                    + "var m=muts[i];"
+                    + "if(m.type==='attributes'){"
+                    + "var tgt=m.target;"
+                    + "if(tgt&&tgt.getAttribute){"
+                    + "var st=tgt.getAttribute('data-state');"
+                    + "if(st==='open'){tgt.removeAttribute('data-muse-sheet-anim');bindSheet(tgt);}"
+                    + "else if(st==='closed'){tgt.removeAttribute('data-muse-sheet-anim');}"
+                    + "}"
+                    + "}else if(m.addedNodes){"
+                    + "for(var j=0;j<m.addedNodes.length;j++)scanNode(m.addedNodes[j]);"
+                    + "}"
+                    + "}"
+                    + "});"
+                    + "var obsRoot=document.body||document.documentElement;"
+                    + "if(obsRoot){sheetObs.observe(obsRoot,{childList:true,subtree:true,attributes:true,attributeFilter:['data-state']});}"
+                    + "scanNode(document.body||document.documentElement);"
                     + "}"
                     + "}catch(_){}"
                     + "})();";
@@ -157,7 +238,7 @@ public class MainActivity extends AppCompatActivity
                     + "}"
                     + "if(window.__museMsgActionsInstalled){if(window.__museAlignMsgActions)window.__museAlignMsgActions();return;}"
                     + "window.__museMsgActionsInstalled=true;"
-                    + "var obs=null,rafId=0,resizeObs=null;"
+                    + "var obs=null,rafId=0,resizeObs=null,lastWinW=String(window.innerWidth);"
                     + "function isVisible(el){"
                     + "if(!el)return false;"
                     + "var cs=getComputedStyle(el);"
@@ -346,10 +427,11 @@ public class MainActivity extends AppCompatActivity
                     + "}"
                     + "if(found){b.dataset.museDoneW=winW;b.dataset.museBubCh=String(b.children.length);}"
                     + "}"
+                    + "lastWinW=winW;"
                     + "var btns=root.querySelectorAll('button[aria-label],button[data-testid],button[title]');"
                     + "for(var k=0;k<btns.length;k++){"
                     + "var btn=btns[k];"
-                    + "if(k<btns.length-12&&btn.dataset.museBtnSeenW===winW)continue;"
+                    + "if(k<btns.length-4&&btn.dataset.museBtnSeenW===winW)continue;"
                     + "btn.dataset.museBtnSeenW=winW;"
                     + "if(btn.closest('.hatch-chat-groupable-bubble,[data-muse-msg-actions],[data-muse-msg-actions-abs],header,nav,form,[role=\"navigation\"],[role=\"tablist\"],[role=\"dialog\"],[role=\"menu\"]'))continue;"
                     + "var meta=((btn.getAttribute('aria-label')||'')+' '+(btn.getAttribute('title')||'')+' '+(btn.getAttribute('data-testid')||'')).toLowerCase();"
@@ -382,14 +464,22 @@ public class MainActivity extends AppCompatActivity
                     + "if(elapsed>=75){rafId=requestAnimationFrame(runAlign);return;}"
                     + "timerId=setTimeout(function(){timerId=0;if(!rafId)rafId=requestAnimationFrame(runAlign);},80-elapsed);"
                     + "}"
+                    + "function onMutations(muts){"
+                    + "for(var i=0;i<muts.length;i++){"
+                    + "var t=muts[i].target;"
+                    + "if(t&&t.closest&&t.closest('[data-muse-call-dock=\"1\"]'))continue;"
+                    + "scheduleAlign();"
+                    + "return;"
+                    + "}"
+                    + "}"
                     + "function startObs(){"
-                    + "var target=document.querySelector('main')||document.body||document.documentElement;"
+                    + "var target=document.body||document.documentElement;"
                     + "if(!target)return;"
-                    + "if(!obs)obs=new MutationObserver(scheduleAlign);"
+                    + "if(!obs)obs=new MutationObserver(onMutations);"
                     + "try{obs.observe(target,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','aria-hidden']});}catch(_){}"
                     + "}"
                     + "if(window.ResizeObserver){resizeObs=new ResizeObserver(scheduleAlign);}"
-                    + "window.addEventListener('resize',scheduleAlign,{passive:true});"
+                    + "window.addEventListener('resize',function(){if(String(window.innerWidth)!==lastWinW)scheduleAlign();},{passive:true});"
                     + "document.addEventListener('click',function(){setTimeout(scheduleAlign,80);},{passive:true,capture:true});"
                     + "window.__museAlignMsgActions=scheduleAlign;"
                     + "alignMsgActions();"
@@ -404,23 +494,24 @@ public class MainActivity extends AppCompatActivity
                     + "var st=document.createElement('style');"
                     + "st.id='muse-call-dock-css';"
                     + "st.textContent='"
-                    + "[data-muse-call-dock=\"1\"]{position:fixed!important;left:0!important;right:0!important;bottom:auto!important;width:100%!important;max-width:100%!important;min-width:100%!important;margin:0!important;translate:none!important;overflow:hidden!important;touch-action:pan-y!important;transition:top 260ms cubic-bezier(0.22,1,0.36,1),height 260ms cubic-bezier(0.22,1,0.36,1),border-radius 260ms cubic-bezier(0.22,1,0.36,1)!important;}"
+                    + "[data-muse-call-dock=\"1\"]{position:fixed!important;left:0!important;right:0!important;bottom:auto!important;width:100%!important;max-width:100%!important;min-width:100%!important;margin:0!important;translate:none!important;overflow:hidden!important;touch-action:pan-y!important;}"
                     + "[data-muse-call-dock=\"1\"]:not([data-muse-call-entering=\"1\"]){transform:none!important;}"
-                    + "[data-muse-call-entering=\"1\"]{animation:museCallDockIn 280ms cubic-bezier(0.22,1,0.36,1) both!important;}"
+                    + "[data-muse-call-entering=\"1\"]{will-change:transform,opacity;animation:museCallDockIn 220ms cubic-bezier(0.22,1,0.36,1) both!important;}"
                     + "[data-muse-call-dock-unblock=\"1\"]{transform:none!important;translate:none!important;filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;}"
                     + "[data-muse-call-dock-stage=\"1\"]{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;}"
                     + "[data-muse-call-dock=\"1\"] video{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;display:block!important;margin:0 auto!important;}"
                     + "[data-muse-call-dock=\"1\"] canvas{height:100%!important;width:auto!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;display:block!important;margin:0 auto!important;}"
                     + "[data-muse-call-dock=\"1\"] .stroke-hatch-voice-video-resize-arc,[data-muse-call-dock=\"1\"] [class*=\"voice-video-resize-arc\"]{display:none!important;}"
-                    + "[data-muse-call-pad=\"1\"]{box-sizing:border-box!important;transition:padding-top 260ms cubic-bezier(0.22,1,0.36,1)!important;}"
+                    + "[data-muse-call-pad=\"1\"]{box-sizing:border-box!important;}"
                     + "';"
                     + "(document.head||document.documentElement).appendChild(st);"
                     + "}"
                     + "if(window.__museCallDockInstalled){if(window.__museSyncCallDock)window.__museSyncCallDock();return;}"
                     + "window.__museCallDockInstalled=true;"
-                    + "var obs=null,rafId=0,syncTimer=0,lastRun=0,lastResizeW=window.innerWidth,lastResizeH=window.innerHeight;"
+                    + "var obs=null,rafId=0,syncTimer=0,lastRun=0,lastResizeW=window.innerWidth,lastResizeH=window.innerHeight,activeCallEl=null,cachedScroller=null;"
                     + "function isVis(el){"
                     + "if(!el)return false;"
+                    + "if(el.getAttribute('data-state')==='closed'||el.getAttribute('aria-hidden')==='true')return false;"
                     + "var cs=getComputedStyle(el);"
                     + "return cs.display!=='none'&&cs.visibility!=='hidden'&&parseFloat(cs.opacity)>0.02;"
                     + "}"
@@ -512,6 +603,8 @@ public class MainActivity extends AppCompatActivity
                     + "return best;"
                     + "}"
                     + "function clearDockedState(){"
+                    + "activeCallEl=null;"
+                    + "cachedScroller=null;"
                     + "var oldDocks=document.querySelectorAll('[data-muse-call-dock=\"1\"]');"
                     + "for(var i=0;i<oldDocks.length;i++){"
                     + "var d=oldDocks[i];"
@@ -519,6 +612,8 @@ public class MainActivity extends AppCompatActivity
                     + "delete d.dataset.museDockMode;delete d.dataset.museDockTop;delete d.dataset.museDockH;"
                     + "d.style.removeProperty('top');d.style.removeProperty('height');d.style.removeProperty('border-radius');d.style.removeProperty('z-index');d.style.removeProperty('box-shadow');"
                     + "}"
+                    + "var oldMedia=document.querySelectorAll('[data-muse-call-media-ok]');"
+                    + "for(var m=0;m<oldMedia.length;m++)oldMedia[m].removeAttribute('data-muse-call-media-ok');"
                     + "var oldStages=document.querySelectorAll('[data-muse-call-dock-stage=\"1\"]');"
                     + "for(var k=0;k<oldStages.length;k++)oldStages[k].removeAttribute('data-muse-call-dock-stage');"
                     + "var oldUnblock=document.querySelectorAll('[data-muse-call-dock-unblock=\"1\"]');"
@@ -526,34 +621,52 @@ public class MainActivity extends AppCompatActivity
                     + "var padded=document.querySelectorAll('[data-muse-call-pad=\"1\"]');"
                     + "for(var j=0;j<padded.length;j++){"
                     + "var s=padded[j];"
-                    + "s.style.paddingTop=s.dataset.museCallOrigPt||'';"
+                    + "var curPad=parseFloat(s.dataset.museCallTargetPad)||0;"
+                    + "var origPt=s.dataset.museCallOrigPt||'';"
+                    + "var origComputedPad=parseFloat(s.dataset.museCallOrigComputedPt)||0;"
+                    + "var adjust=curPad-origComputedPad;"
+                    + "s.style.paddingTop=origPt;"
                     + "s.style.scrollPaddingTop=s.dataset.museCallOrigSpt||'';"
-                    + "delete s.dataset.museCallOrigPt;delete s.dataset.museCallOrigSpt;delete s.dataset.museCallTargetPad;"
+                    + "if(adjust>0&&getComputedStyle(s).flexDirection!=='column-reverse'&&s.scrollTop>0){"
+                    + "s.scrollTop=Math.max(0,s.scrollTop-adjust);"
+                    + "}"
+                    + "delete s.dataset.museCallOrigPt;delete s.dataset.museCallOrigSpt;delete s.dataset.museCallOrigComputedPt;delete s.dataset.museCallTargetPad;"
                     + "s.removeAttribute('data-muse-call-pad');"
                     + "}"
                     + "}"
                     + "function syncCallDock(){"
                     + "if(obs)obs.disconnect();"
                     + "try{"
-                    + "var callEl=findCallOverlay();"
-                    + "if(!callEl){clearDockedState();return;}"
-                    + "if(Math.abs(window.innerWidth-lastResizeW)>2||Math.abs(window.innerHeight-lastResizeH)>2){"
-                    + "lastResizeW=window.innerWidth;lastResizeH=window.innerHeight;delete callEl.dataset.museDockMode;"
+                    + "var vw=window.innerWidth,vh=window.innerHeight||800;"
+                    + "var widthChanged=Math.abs(vw-lastResizeW)>2;"
+                    + "var heightChanged=Math.abs(vh-lastResizeH)>2;"
+                    + "if(!widthChanged&&!heightChanged&&activeCallEl&&activeCallEl.isConnected&&activeCallEl.getAttribute('data-muse-call-dock')==='1'&&isVis(activeCallEl)&&cachedScroller&&cachedScroller.isConnected&&cachedScroller.getAttribute('data-muse-call-pad')==='1'&&!activeCallEl.querySelector('video:not([data-muse-call-media-ok]),canvas:not([data-muse-call-media-ok])')){"
+                    + "return;"
                     + "}"
+                    + "var callEl=(activeCallEl&&activeCallEl.isConnected&&isVis(activeCallEl))?activeCallEl:findCallOverlay();"
+                    + "if(!callEl){if(activeCallEl||document.querySelector('[data-muse-call-dock=\"1\"],[data-muse-call-pad=\"1\"]'))clearDockedState();return;}"
+                    + "activeCallEl=callEl;"
+                    + "if(widthChanged){lastResizeW=vw;lastResizeH=vh;delete callEl.dataset.museDockMode;}"
+                    + "else if(heightChanged){lastResizeH=vh;}"
                     + "if(callEl.getAttribute('data-muse-call-dock')!=='1'){"
                     + "callEl.setAttribute('data-muse-call-dock','1');"
                     + "callEl.setAttribute('data-muse-call-entering','1');"
-                    + "setTimeout(function(){callEl.removeAttribute('data-muse-call-entering');},300);"
+                    + "var clearEnter=function(){callEl.removeAttribute('data-muse-call-entering');};"
+                    + "callEl.addEventListener('animationend',clearEnter,{once:true});"
+                    + "setTimeout(clearEnter,260);"
                     + "}"
                     + "var stages=callEl.querySelectorAll('.bg-hatch-voice-video-stage-fill,.shadow-hatch-voice-video,[data-hatch-voice-call-appearance]');"
                     + "for(var i=0;i<stages.length;i++){"
                     + "var stg=stages[i];"
-                    + "if(stg!==callEl&&!isCtrlEl(stg)&&!stg.closest('.bg-hatch-voice-video-controls-fill,.shadow-hatch-voice-video-controls')&&stg.getBoundingClientRect().height>=80&&stg.getAttribute('data-muse-call-dock-stage')!=='1'){"
+                    + "if(stg!==callEl&&!isCtrlEl(stg)&&!stg.closest('.bg-hatch-voice-video-controls-fill,.shadow-hatch-voice-video-controls')&&stg.getAttribute('data-muse-call-dock-stage')!=='1'&&stg.getBoundingClientRect().height>=80){"
                     + "stg.setAttribute('data-muse-call-dock-stage','1');"
                     + "}"
                     + "}"
-                    + "var media=callEl.querySelector('video,canvas');"
-                    + "if(media){"
+                    + "var mediaList=callEl.querySelectorAll('video,canvas');"
+                    + "for(var mi=0;mi<mediaList.length;mi++){"
+                    + "var media=mediaList[mi];"
+                    + "if(media.getAttribute('data-muse-call-media-ok')==='1')continue;"
+                    + "media.setAttribute('data-muse-call-media-ok','1');"
                     + "var mp=media.parentElement;"
                     + "while(mp&&mp!==callEl){"
                     + "if(!isCtrlEl(mp)&&!mp.closest('.bg-hatch-voice-video-controls-fill,.shadow-hatch-voice-video-controls')&&(!mp.className||String(mp.className).indexOf('hatch-video-aspect-ratio')===-1)&&mp.getAttribute('data-muse-call-dock-stage')!=='1'){"
@@ -562,16 +675,15 @@ public class MainActivity extends AppCompatActivity
                     + "mp=mp.parentElement;"
                     + "}"
                     + "}"
-                    + "var vh=window.innerHeight||800;"
                     + "var compactKbd=(vh<560);"
                     + "if(!callEl.dataset.museDockMode){"
                     + "callEl.style.setProperty('top','0px','important');"
                     + "callEl.style.setProperty('height',compactKbd?'clamp(150px, 36dvh, 220px)':'clamp(180px, 43dvh, 430px)','important');"
                     + "callEl.style.setProperty('border-radius','0 0 26px 26px','important');"
                     + "callEl.style.setProperty('z-index','35','important');"
-                    + "callEl.style.setProperty('box-shadow','0 10px 28px rgba(0,0,0,0.28)','important');"
+                    + "callEl.style.setProperty('box-shadow','0 6px 18px rgba(0,0,0,0.22)','important');"
                     + "var chkRect=callEl.getBoundingClientRect();"
-                    + "if(chkRect.width<window.innerWidth*0.88||chkRect.left>8||chkRect.top>120){unblockAncestors(callEl);}"
+                    + "if(chkRect.width<vw*0.88||chkRect.left>8||chkRect.top>120){unblockAncestors(callEl);}"
                     + "var mode='overlay',topPx='0px';"
                     + "var hdr=findTopHeaderProbe(callEl);"
                     + "if(hdr.probe){"
@@ -581,7 +693,7 @@ public class MainActivity extends AppCompatActivity
                     + "callEl.style.setProperty('z-index','15','important');"
                     + "var dr=callEl.getBoundingClientRect();"
                     + "var hit2=document.elementFromPoint(pr.left+pr.width/2,pr.top+pr.height/2);"
-                    + "var stageHit=document.elementFromPoint(window.innerWidth/2,Math.max(0,dr.bottom-20));"
+                    + "var stageHit=document.elementFromPoint(vw/2,Math.max(0,dr.bottom-20));"
                     + "var stageVisible=stageHit&&(callEl===stageHit||callEl.contains(stageHit));"
                     + "if((hit2&&(callEl===hit2||callEl.contains(hit2)))||!stageVisible){"
                     + "mode='below';topPx=Math.max(52,Math.round(hdr.maxBottom+4))+'px';"
@@ -605,12 +717,13 @@ public class MainActivity extends AppCompatActivity
                     + "callEl.style.setProperty('border-radius','0 0 26px 26px','important');"
                     + "callEl.style.setProperty('z-index',m==='underHdr'?'15':'35','important');"
                     + "}"
-                    + "callEl.style.setProperty('box-shadow','0 10px 28px rgba(0,0,0,0.28)','important');"
+                    + "callEl.style.setProperty('box-shadow','0 6px 18px rgba(0,0,0,0.22)','important');"
                     + "}"
                     + "var dockRect=callEl.getBoundingClientRect();"
-                    + "if(dockRect.width<window.innerWidth*0.88||dockRect.left>8){unblockAncestors(callEl);dockRect=callEl.getBoundingClientRect();}"
-                    + "var scroller=findChatScroller(callEl);"
+                    + "if(dockRect.width<vw*0.88||dockRect.left>8){unblockAncestors(callEl);dockRect=callEl.getBoundingClientRect();}"
+                    + "var scroller=(cachedScroller&&cachedScroller.isConnected&&!callEl.contains(cachedScroller))?cachedScroller:findChatScroller(callEl);"
                     + "if(scroller){"
+                    + "cachedScroller=scroller;"
                     + "var maxSensiblePad=Math.round(vh*0.56);"
                     + "var rawPad=Math.round(dockRect.bottom+10);"
                     + "var targetPad=Math.max(150,Math.min(maxSensiblePad,rawPad>100?rawPad:Math.round(vh*0.44)));"
@@ -620,6 +733,7 @@ public class MainActivity extends AppCompatActivity
                     + "if(!wasActive){"
                     + "scroller.dataset.museCallOrigPt=scroller.style.paddingTop||'';"
                     + "scroller.dataset.museCallOrigSpt=scroller.style.scrollPaddingTop||'';"
+                    + "scroller.dataset.museCallOrigComputedPt=String(prevPad);"
                     + "}"
                     + "scroller.dataset.museCallTargetPad=String(targetPad);"
                     + "scroller.setAttribute('data-muse-call-pad','1');"
@@ -637,18 +751,19 @@ public class MainActivity extends AppCompatActivity
                     + "function runSync(){rafId=0;lastRun=Date.now();syncCallDock();}"
                     + "function scheduleSync(){"
                     + "if(rafId||syncTimer)return;"
+                    + "var interval=(activeCallEl&&activeCallEl.isConnected)?160:60;"
                     + "var elapsed=Date.now()-lastRun;"
-                    + "if(elapsed>=80){rafId=requestAnimationFrame(runSync);return;}"
-                    + "syncTimer=setTimeout(function(){syncTimer=0;if(!rafId)rafId=requestAnimationFrame(runSync);},85-elapsed);"
+                    + "if(elapsed>=interval){rafId=requestAnimationFrame(runSync);return;}"
+                    + "syncTimer=setTimeout(function(){syncTimer=0;if(!rafId)rafId=requestAnimationFrame(runSync);},interval-elapsed);"
                     + "}"
                     + "function startObs(){"
                     + "var target=document.body||document.documentElement;"
                     + "if(!target)return;"
                     + "if(!obs)obs=new MutationObserver(scheduleSync);"
-                    + "try{obs.observe(target,{childList:true,subtree:true,attributes:true,attributeFilter:['data-hatch-voice-call-appearance','hidden']});}catch(_){}"
+                    + "try{obs.observe(target,{childList:true,subtree:true,attributes:true,attributeFilter:['data-hatch-voice-call-appearance','hidden','data-state','aria-hidden']});}catch(_){}"
                     + "}"
                     + "window.addEventListener('resize',scheduleSync,{passive:true});"
-                    + "document.addEventListener('click',function(){setTimeout(scheduleSync,120);setTimeout(scheduleSync,450);},{passive:true,capture:true});"
+                    + "document.addEventListener('click',function(){if(!rafId)rafId=requestAnimationFrame(runSync);setTimeout(scheduleSync,140);setTimeout(scheduleSync,420);},{passive:true,capture:true});"
                     + "window.__museSyncCallDock=scheduleSync;"
                     + "syncCallDock();"
                     + "}catch(_){}"
@@ -699,7 +814,7 @@ public class MainActivity extends AppCompatActivity
                     + "triggerTap(best);"
                     + "requestAnimationFrame(function(){"
                     + "var panel=window.__museFindDrawerNode();"
-                    + "if(panel&&getComputedStyle(panel).transitionDuration==='0s'){"
+                    + "if(panel&&panel.getAttribute('data-muse-sheet-anim')!=='1'&&getComputedStyle(panel).transitionDuration==='0s'){"
                     + "panel.animate([{transform:'translateX(-36px)',opacity:0.75},{transform:'translateX(0)',opacity:1}],{duration:220,easing:'cubic-bezier(0.22,1,0.36,1)'});"
                     + "}"
                     + "});"
@@ -724,7 +839,7 @@ public class MainActivity extends AppCompatActivity
             "(function(){"
                     + "if(window.__museScrollHooked)return;"
                     + "window.__museScrollHooked=true;"
-                    + "var lastSent=null,lastHoriz=null,debTimer=null,cachedScroller=null;"
+                    + "var lastSent=null,lastHoriz=null,lastDrawer=null,debTimer=null,cachedScroller=null;"
                     + "function isElementScrolledFromTop(el){"
                     + "if(!el||el===document||el===document.body||el===document.documentElement)return false;"
                     + "var sh=el.scrollHeight,ch=el.clientHeight;"
@@ -769,15 +884,20 @@ public class MainActivity extends AppCompatActivity
                     + "debTimer=setTimeout(function(){debTimer=null;checkUp(target);},120);"
                     + "}"
                     + "document.addEventListener('touchstart',function(e){"
-                    + "var horiz=hasHorizontalScroller(e.target);"
+                    + "var el=e.target;"
+                    + "var isInput=el&&el.closest&&!!el.closest('textarea,input,[contenteditable=\"true\"]');"
+                    + "var horiz=isInput?false:hasHorizontalScroller(el);"
                     + "if(horiz!==lastHoriz&&window." + SCROLL_BRIDGE_NAME + "){lastHoriz=horiz;window." + SCROLL_BRIDGE_NAME + ".setHorizontalBlocked(horiz);}"
-                    + "if(window.__museIsDrawerOpen&&window." + SCROLL_BRIDGE_NAME + "){window." + SCROLL_BRIDGE_NAME + ".setDrawerOpen(!!window.__museIsDrawerOpen());}"
+                    + "if(window.__museIsDrawerOpen&&window." + SCROLL_BRIDGE_NAME + "){"
+                    + "var dOpen=!!window.__museIsDrawerOpen();"
+                    + "if(dOpen!==lastDrawer){lastDrawer=dOpen;window." + SCROLL_BRIDGE_NAME + ".setDrawerOpen(dOpen);}"
+                    + "}"
                     + "var t=e.touches&&e.touches[0];"
-                    + "if(!t||t.clientY>window.innerHeight*0.16||(e.target&&e.target.closest&&e.target.closest('[data-muse-call-dock=\"1\"]'))){"
+                    + "if(!t||t.clientY>window.innerHeight*0.16||(el&&el.closest&&el.closest('[data-muse-call-dock=\"1\"]'))){"
                     + "if(lastSent!==true&&window." + SCROLL_BRIDGE_NAME + "){lastSent=true;window." + SCROLL_BRIDGE_NAME + ".setCanScrollUp(true);}"
                     + "return;"
                     + "}"
-                    + "checkUp(e.target);"
+                    + "checkUp(el);"
                     + "},{passive:true,capture:true});"
                     + "document.addEventListener('scroll',function(e){"
                     + "var t=e.target;"
@@ -785,12 +905,21 @@ public class MainActivity extends AppCompatActivity
                     + "scheduleSync(t);"
                     + "},{passive:true,capture:true});"
                     + "document.addEventListener('touchend',function(e){scheduleSync(e.target);},{passive:true,capture:true});"
+                    + "document.addEventListener('click',function(){"
+                    + "if(window.__museIsDrawerOpen&&window." + SCROLL_BRIDGE_NAME + "){"
+                    + "setTimeout(function(){"
+                    + "var dOpen=!!window.__museIsDrawerOpen();"
+                    + "if(dOpen!==lastDrawer){lastDrawer=dOpen;window." + SCROLL_BRIDGE_NAME + ".setDrawerOpen(dOpen);}"
+                    + "},160);"
+                    + "}"
+                    + "},{passive:true,capture:true});"
                     + "})();";
 
     private static final String JS_INSTALL_AUTO_HIDE_IME =
             "(function(){"
                     + "if(window.__museAutoHideIme)return;"
                     + "window.__museAutoHideIme=true;"
+                    + "var cachedChatScroller=null;"
                     + "function txt(el){return el?('value'in el?el.value:el.innerText||el.textContent||'').trim():'';}"
                     + "function isComposer(el){return !!el&&(el.tagName==='TEXTAREA'||(el.getAttribute&&el.getAttribute('contenteditable')==='true'));}"
                     + "function findComposer(btn){"
@@ -801,15 +930,20 @@ public class MainActivity extends AppCompatActivity
                     + "}"
                     + "return null;"
                     + "}"
-                    + "function focusChatBottom(){"
-                    + "try{"
-                    + "var sc=document.querySelectorAll('main div,main section,[role=\"log\"],[role=\"list\"]');"
-                    + "for(var i=0;i<sc.length&&i<30;i++){"
-                    + "var el=sc[i];if(el.scrollHeight<=el.clientHeight+4)continue;"
+                    + "function scrollToBottomIfNear(el){"
+                    + "if(!el||el.scrollHeight<=el.clientHeight+4)return false;"
                     + "var cs=getComputedStyle(el);"
-                    + "if(cs.overflowY!=='auto'&&cs.overflowY!=='scroll'&&cs.overflowY!=='overlay')continue;"
+                    + "if(cs.overflowY!=='auto'&&cs.overflowY!=='scroll'&&cs.overflowY!=='overlay')return false;"
                     + "if(cs.flexDirection==='column-reverse'){el.scrollTop=0;}"
                     + "else if(el.scrollHeight-el.scrollTop-el.clientHeight<1100){el.scrollTop=el.scrollHeight;}"
+                    + "return true;"
+                    + "}"
+                    + "function focusChatBottom(){"
+                    + "try{"
+                    + "if(cachedChatScroller&&cachedChatScroller.isConnected&&scrollToBottomIfNear(cachedChatScroller))return;"
+                    + "var sc=document.querySelectorAll('main div,main section,[role=\"log\"],[role=\"list\"]');"
+                    + "for(var i=0;i<sc.length&&i<30;i++){"
+                    + "if(scrollToBottomIfNear(sc[i])){cachedChatScroller=sc[i];}"
                     + "}"
                     + "}catch(_){}"
                     + "}"
@@ -905,7 +1039,12 @@ public class MainActivity extends AppCompatActivity
     private int currentRootBgColor = Color.TRANSPARENT;
     private ValueAnimator rootBgAnimator;
     private Insets lastSysInsets = Insets.NONE;
-    private boolean isImeAnimating = false;
+    private int lastPadLeft = -1;
+    private int lastPadTop = -1;
+    private int lastPadRight = -1;
+    private int lastPadBottom = -1;
+    private int swipeShiftPx = 0;
+    private int pageLoadGeneration = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -921,6 +1060,7 @@ public class MainActivity extends AppCompatActivity
         webViewContainer = findViewById(R.id.webview_container);
         preloadContainer = findViewById(R.id.preload_container);
         offlineBanner = findViewById(R.id.offline_banner);
+        swipeShiftPx = dpToPx(16);
 
         boolean lastDark = SnapshotManager.isLastThemeDark(this);
         updateSystemBarAppearance(
@@ -1015,7 +1155,9 @@ public class MainActivity extends AppCompatActivity
             preloadCoordinator.pause();
         }
         if (mainWebView != null) {
-            if (isAuthenticatedDom) {
+            boolean keepAlive = isAuthenticatedDom
+                    && MuseNotificationHelper.hasNotificationPermission(this);
+            if (keepAlive) {
                 MuseBackgroundService.startIfAuthenticated(this);
                 mainWebView.evaluateJavascript(
                         "window.__museInBackground=true;"
@@ -1038,6 +1180,11 @@ public class MainActivity extends AppCompatActivity
         }
         unregisterConnectivityObserver();
         if (mainWebView != null) {
+            mainWebView.animate().cancel();
+            mainWebView.setTranslationX(0f);
+            mainWebView.setAlpha(1f);
+            mainWebView.setScaleX(1f);
+            mainWebView.setScaleY(1f);
             try {
                 mainWebView.removeJavascriptInterface(SCROLL_BRIDGE_NAME);
                 mainWebView.removeJavascriptInterface(BlobDownloadHelper.JS_BRIDGE_NAME);
@@ -1046,6 +1193,7 @@ public class MainActivity extends AppCompatActivity
         }
         if (chromeClient != null) {
             chromeClient.clearPendingFileCallback();
+            chromeClient.dismissActivePopups();
         }
         if (preloadCoordinator != null) {
             preloadCoordinator.destroy();
@@ -1080,7 +1228,9 @@ public class MainActivity extends AppCompatActivity
             MuseMessageDispatcher.updateWebViewState(mainWebView, isAuthenticatedDom);
             startLaunchSplash(lastDark);
             mainWebView.loadUrl(overrideUrl);
-        } else if (mainWebView.getUrl() == null || mainWebView.getUrl().isEmpty()) {
+        } else if (mainWebView.getUrl() == null
+                || mainWebView.getUrl().isEmpty()
+                || "about:blank".equals(mainWebView.getUrl())) {
             MuseMessageDispatcher.updateWebViewState(mainWebView, isAuthenticatedDom);
             startLaunchSplash(lastDark);
             mainWebView.loadUrl(SnapshotManager.getStartUrl(this));
@@ -1112,12 +1262,13 @@ public class MainActivity extends AppCompatActivity
         if (hydrationPollRunnable != null) {
             mainHandler.removeCallbacks(hydrationPollRunnable);
         }
+        final int gen = pageLoadGeneration;
         hydrationPollRunnable = () -> {
-            if (splashDismissed || mainWebView == null) {
+            if (splashDismissed || mainWebView == null || view != mainWebView || gen != pageLoadGeneration) {
                 return;
             }
             mainWebView.evaluateJavascript(JS_CHECK_HYDRATION_READY, res -> {
-                if (splashDismissed) {
+                if (splashDismissed || gen != pageLoadGeneration) {
                     return;
                 }
                 if (res != null && res.contains("ready")) {
@@ -1125,7 +1276,8 @@ public class MainActivity extends AppCompatActivity
                     long remaining = Math.max(0L, MIN_SPLASH_MS - elapsed);
                     mainHandler.postDelayed(this::dismissLaunchSplash, remaining);
                 } else {
-                    mainHandler.postDelayed(() -> scheduleHydrationProbe(mainWebView), HYDRATION_POLL_INTERVAL_MS);
+                    hydrationPollRunnable = () -> scheduleHydrationProbe(view);
+                    mainHandler.postDelayed(hydrationPollRunnable, HYDRATION_POLL_INTERVAL_MS);
                 }
             });
         };
@@ -1145,20 +1297,6 @@ public class MainActivity extends AppCompatActivity
             mainHandler.removeCallbacks(hydrationPollRunnable);
             hydrationPollRunnable = null;
         }
-        if (mainWebView != null && launchSplash.getVisibility() == View.VISIBLE) {
-            mainWebView.animate().cancel();
-            mainWebView.setAlpha(0.86f);
-            mainWebView.setScaleX(0.985f);
-            mainWebView.setScaleY(0.985f);
-            mainWebView.animate()
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(300L)
-                    .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
-                    .withLayer()
-                    .start();
-        }
         launchSplash.dismissAnimated(null);
     }
 
@@ -1170,12 +1308,9 @@ public class MainActivity extends AppCompatActivity
             Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
             lastSysInsets = sys;
 
-            if (!isImeAnimating) {
-                swipeRefreshLayout.setPadding(sys.left, sys.top, sys.right, ime.bottom);
-            }
+            applySwipePaddingIfChanged(sys.left, sys.top, sys.right, ime.bottom);
             edgeSwipeOverlay.setPadding(sys.left, sys.top, sys.right, 0);
             launchSplash.setPadding(sys.left, sys.top, sys.right, sys.bottom);
-            swipeRefreshLayout.setProgressViewOffset(false, dpToPx(8), dpToPx(56));
             offlineBanner.setPadding(
                     offlineBanner.getPaddingLeft(),
                     sys.top + dpToPx(10),
@@ -1194,42 +1329,47 @@ public class MainActivity extends AppCompatActivity
                 root,
                 new WindowInsetsAnimationCompat.Callback(
                         WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
-                    @Override
-                    public void onPrepare(@NonNull WindowInsetsAnimationCompat animation) {
-                        if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0) {
-                            isImeAnimating = true;
-                        }
-                    }
-
                     @NonNull
                     @Override
                     public WindowInsetsCompat onProgress(
                             @NonNull WindowInsetsCompat insets,
                             @NonNull List<WindowInsetsAnimationCompat> runningAnimations) {
-                        if (isImeAnimating) {
-                            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
-                            swipeRefreshLayout.setPadding(
-                                    lastSysInsets.left,
-                                    lastSysInsets.top,
-                                    lastSysInsets.right,
-                                    ime.bottom
-                            );
-                        }
                         return insets;
                     }
 
                     @Override
                     public void onEnd(@NonNull WindowInsetsAnimationCompat animation) {
                         if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0) {
-                            isImeAnimating = false;
+                            WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(root);
+                            if (rootInsets != null) {
+                                Insets ime = rootInsets.getInsets(WindowInsetsCompat.Type.ime());
+                                applySwipePaddingIfChanged(
+                                        lastSysInsets.left,
+                                        lastSysInsets.top,
+                                        lastSysInsets.right,
+                                        ime.bottom
+                                );
+                            }
                         }
                     }
                 }
         );
     }
 
+    private void applySwipePaddingIfChanged(int left, int top, int right, int bottom) {
+        if (left == lastPadLeft && top == lastPadTop && right == lastPadRight && bottom == lastPadBottom) {
+            return;
+        }
+        lastPadLeft = left;
+        lastPadTop = top;
+        lastPadRight = right;
+        lastPadBottom = bottom;
+        swipeRefreshLayout.setPadding(left, top, right, bottom);
+    }
+
     private void setupPullToRefresh() {
         swipeRefreshLayout.setColorSchemeResources(R.color.muse_blue);
+        swipeRefreshLayout.setProgressViewOffset(false, dpToPx(8), dpToPx(56));
         swipeRefreshLayout.setOnChildScrollUpCallback((parent, child) ->
                 mainWebView != null && (mainWebView.canScrollVertically(-1) || jsCanScrollUp)
         );
@@ -1315,7 +1455,7 @@ public class MainActivity extends AppCompatActivity
             edgeSwipeOverlay.updateSwipe(progress, rightward, armed);
         }
         if (mainWebView != null) {
-            float shiftPx = progress * dpToPx(16) * (rightward ? 1f : -1f);
+            float shiftPx = progress * swipeShiftPx * (rightward ? 1f : -1f);
             mainWebView.setTranslationX(shiftPx);
         }
     }
@@ -1328,9 +1468,8 @@ public class MainActivity extends AppCompatActivity
         if (mainWebView != null) {
             mainWebView.animate()
                     .translationX(0f)
-                    .setDuration(220L)
+                    .setDuration(200L)
                     .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
-                    .withLayer()
                     .start();
             if (triggered) {
                 if (rightward) {
@@ -1357,6 +1496,7 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     public void onPageStarted(String url) {
+        pageLoadGeneration++;
         hasMainFrameError = false;
         jsCanScrollUp = false;
         jsHorizontalBlocked = false;
@@ -1372,6 +1512,9 @@ public class MainActivity extends AppCompatActivity
                 MuseAssetCache.setAuthenticatedSession(this, false);
                 MuseAssetCache.clearPageCache(this);
                 MuseBackgroundService.stop(this);
+                if (preloadCoordinator != null) {
+                    preloadCoordinator.reset();
+                }
             }
         }
         if (MuseWebViewFactory.isNetworkAvailable(this)) {
@@ -1415,7 +1558,11 @@ public class MainActivity extends AppCompatActivity
     }
 
     private void inspectPageAuthAndTheme(WebView view, String url) {
+        final int gen = pageLoadGeneration;
         view.evaluateJavascript(JS_INSPECT_PAGE_STATE, result -> {
+            if (gen != pageLoadGeneration || view != mainWebView || isDestroyed() || isFinishing()) {
+                return;
+            }
             boolean auth = false;
             boolean light = true;
             String bgCss = null;
@@ -1461,6 +1608,9 @@ public class MainActivity extends AppCompatActivity
                     MuseAssetCache.setAuthenticatedSession(this, false);
                     MuseAssetCache.clearPageCache(this);
                     MuseBackgroundService.stop(this);
+                    if (preloadCoordinator != null) {
+                        preloadCoordinator.reset();
+                    }
                 }
                 if (preloadCoordinator != null) {
                     preloadCoordinator.resume();
@@ -1554,7 +1704,13 @@ public class MainActivity extends AppCompatActivity
         hasMainFrameError = true;
         dismissLaunchSplash();
         stopRefreshingIndicator();
-        if (!MuseWebViewFactory.isNetworkAvailable(this)) {
+        boolean isConnectivityFailure = !MuseWebViewFactory.isNetworkAvailable(this)
+                || errorCode == android.webkit.WebViewClient.ERROR_HOST_LOOKUP
+                || errorCode == android.webkit.WebViewClient.ERROR_CONNECT
+                || errorCode == android.webkit.WebViewClient.ERROR_TIMEOUT
+                || errorCode == android.webkit.WebViewClient.ERROR_IO
+                || errorCode == android.webkit.WebViewClient.ERROR_UNKNOWN;
+        if (isConnectivityFailure) {
             showOfflineBanner();
         }
     }
@@ -1678,16 +1834,17 @@ public class MainActivity extends AppCompatActivity
         if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
             Uri uri = intent.getData();
             if (MuseUrls.isMuseHost(uri)) {
-                return uri.toString();
+                return upgradeMuseSchemeToHttps(uri);
             }
         } else if (Intent.ACTION_SEND.equals(action)) {
             String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
             if (sharedText != null && !sharedText.trim().isEmpty()) {
                 Matcher matcher = URL_PATTERN.matcher(sharedText);
                 if (matcher.find()) {
-                    String foundUrl = matcher.group();
-                    if (MuseUrls.isMuseHost(Uri.parse(foundUrl))) {
-                        return foundUrl;
+                    String foundUrl = stripTrailingPunctuation(matcher.group());
+                    Uri parsed = Uri.parse(foundUrl);
+                    if (MuseUrls.isMuseHost(parsed)) {
+                        return upgradeMuseSchemeToHttps(parsed);
                     }
                 }
                 ClipboardManager clipboard =
@@ -1702,6 +1859,26 @@ public class MainActivity extends AppCompatActivity
         return null;
     }
 
+    private static String upgradeMuseSchemeToHttps(Uri uri) {
+        if ("http".equalsIgnoreCase(uri.getScheme())) {
+            return uri.buildUpon().scheme("https").build().toString();
+        }
+        return uri.toString();
+    }
+
+    private static String stripTrailingPunctuation(String url) {
+        int end = url.length();
+        while (end > 0) {
+            char ch = url.charAt(end - 1);
+            if (ch == '.' || ch == ',' || ch == ';' || ch == ':' || ch == '!' || ch == '?' || ch == ')') {
+                end--;
+            } else {
+                break;
+            }
+        }
+        return url.substring(0, end);
+    }
+
     private int dpToPx(int dp) {
         return Math.round(dp * getResources().getDisplayMetrics().density);
     }
@@ -1711,6 +1888,7 @@ public class MainActivity extends AppCompatActivity
                 WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
             controller.hide(WindowInsetsCompat.Type.ime());
+            return;
         }
         InputMethodManager imm =
                 (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);

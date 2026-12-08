@@ -152,12 +152,12 @@ public class MuseNotificationBridge {
                     + "}"
                     + "window.__museCheckBgUpdates=evaluateBgUpdates;"
                     + "window.__museStartBgObserver=function(preserveBaseline){"
+                    + "var root=document.body||document.documentElement;"
+                    + "if(!root)return;"
                     + "if(window.__museBgObsActive)return;"
                     + "window.__museBgObsActive=true;"
                     + "if(!preserveBaseline){window.__museInitBgBaseline(true);}"
                     + "else{window.__museLastBgSig='';window.__museLastNotifiedSig='';window.__museLastBgAlert='';window.__museLastNotifiedAlert='';window.__museLastTitle=document.title||'';window.__museFirstMutMs=0;}"
-                    + "var root=document.body||document.documentElement;"
-                    + "if(!root)return;"
                     + "if(!obs){obs=new MutationObserver(scheduleCheck);}"
                     + "try{obs.observe(root,{childList:true,subtree:true,characterData:true});}catch(_){}"
                     + "};"
@@ -225,11 +225,21 @@ public class MuseNotificationBridge {
         }
         String key = "seen_" + normalizeUrlKey(url);
         SharedPreferences prefs = appContext.getSharedPreferences(PREFS_SEEN, Context.MODE_PRIVATE);
-        if (prefs.getAll().size() > 30) {
-            prefs.edit().clear().putString(key, sig).apply();
-        } else {
-            prefs.edit().putString(key, sig).apply();
+        java.util.Map<String, ?> all = prefs.getAll();
+        SharedPreferences.Editor editor = prefs.edit();
+        if (all.size() > 50) {
+            int toRemove = all.size() - 30;
+            for (String k : all.keySet()) {
+                if (toRemove <= 0) {
+                    break;
+                }
+                if (!key.equals(k)) {
+                    editor.remove(k);
+                    toRemove--;
+                }
+            }
         }
+        editor.putString(key, sig).apply();
     }
 
     @JavascriptInterface
@@ -245,6 +255,18 @@ public class MuseNotificationBridge {
     private static String normalizeUrlKey(String url) {
         int hash = url.indexOf('#');
         String clean = hash >= 0 ? url.substring(0, hash) : url;
-        return Integer.toHexString(clean.hashCode());
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(clean.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) {
+                byte b = digest[i];
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return Integer.toHexString(clean.hashCode());
+        }
     }
 }

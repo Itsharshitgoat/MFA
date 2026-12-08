@@ -194,6 +194,7 @@ public class LaunchSplashView extends FrameLayout {
 
     @Override
     protected void onDetachedFromWindow() {
+        animate().cancel();
         logoView.animate().cancel();
         creditView.animate().cancel();
         if (loopAnimator != null) {

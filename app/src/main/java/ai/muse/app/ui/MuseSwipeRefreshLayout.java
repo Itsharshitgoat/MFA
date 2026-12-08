@@ -39,6 +39,7 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
 
     private float downX;
     private float downY;
+    private int activePointerId = MotionEvent.INVALID_POINTER_ID;
     private boolean allowPullForGesture = false;
     private boolean horizontalTracking = false;
     private boolean horizontalBlocked = false;
@@ -67,6 +68,7 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
     public boolean onInterceptTouchEvent(MotionEvent ev) {
         int action = ev.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            activePointerId = ev.getPointerId(0);
             downX = ev.getX();
             downY = ev.getY();
             horizontalTracking = false;
@@ -85,8 +87,12 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
             if (horizontalTracking) {
                 return true;
             }
-            float dx = ev.getX() - downX;
-            float dy = ev.getY() - downY;
+            int idx = ev.findPointerIndex(activePointerId);
+            if (idx < 0) {
+                return false;
+            }
+            float dx = ev.getX(idx) - downX;
+            float dy = ev.getY(idx) - downY;
 
             if (!horizontalBlocked
                     && horizontalListener != null
@@ -112,9 +118,12 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
             if (Math.abs(dx) > dy) {
                 return false;
             }
+        } else if (action == MotionEvent.ACTION_POINTER_UP) {
+            handlePointerUp(ev);
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             resetVelocityTracker();
             horizontalTracking = false;
+            activePointerId = MotionEvent.INVALID_POINTER_ID;
         }
 
         if (!allowPullForGesture) {
@@ -139,9 +148,18 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
         }
 
         int action = ev.getActionMasked();
-        float dx = ev.getX() - downX;
+        if (action == MotionEvent.ACTION_POINTER_UP) {
+            handlePointerUp(ev);
+            return true;
+        }
+
+        int idx = ev.findPointerIndex(activePointerId);
+        float currentX = idx >= 0 ? ev.getX(idx) : ev.getX();
+        float dx = currentX - downX;
         boolean rightward = dx > 0f;
-        float progress = Math.min(1f, Math.abs(dx) / (float) horizontalTriggerPx);
+        float effectiveDx = Math.max(0f, Math.abs(dx) - horizontalSlopPx);
+        float span = Math.max(1f, (float) (horizontalTriggerPx - horizontalSlopPx));
+        float progress = Math.min(1f, effectiveDx / span);
         boolean armed = Math.abs(dx) >= horizontalTriggerPx;
 
         if (action == MotionEvent.ACTION_MOVE) {
@@ -155,6 +173,8 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
                 horizontalListener.onHorizontalSwipeProgress(progress, rightward, armed);
             }
             return true;
+        } else if (action == MotionEvent.ACTION_POINTER_UP) {
+            handlePointerUp(ev);
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             float vx = 0f;
             if (velocityTracker != null) {
@@ -163,6 +183,7 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
             }
             resetVelocityTracker();
             horizontalTracking = false;
+            activePointerId = MotionEvent.INVALID_POINTER_ID;
 
             boolean fastFling = Math.abs(dx) > horizontalSlopPx * 1.5f
                     && Math.abs(vx) > FLING_VELOCITY_PX_PER_SEC
@@ -170,6 +191,8 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
             boolean triggered = action == MotionEvent.ACTION_UP && (armed || fastFling);
             if (triggered && !hapticFiredForArm) {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            } else if (action == MotionEvent.ACTION_UP && !triggered && Math.abs(dx) < horizontalSlopPx) {
+                performClick();
             }
             if (horizontalListener != null) {
                 horizontalListener.onHorizontalSwipeEnded(triggered, rightward);
@@ -177,6 +200,20 @@ public class MuseSwipeRefreshLayout extends SwipeRefreshLayout {
             return true;
         }
         return true;
+    }
+
+    private void handlePointerUp(MotionEvent ev) {
+        int pointerIndex = ev.getActionIndex();
+        if (ev.getPointerId(pointerIndex) == activePointerId) {
+            int newIndex = pointerIndex == 0 ? 1 : 0;
+            if (newIndex < ev.getPointerCount()) {
+                activePointerId = ev.getPointerId(newIndex);
+                downX = ev.getX(newIndex);
+                downY = ev.getY(newIndex);
+            } else {
+                activePointerId = MotionEvent.INVALID_POINTER_ID;
+            }
+        }
     }
 
     private void resetVelocityTracker() {

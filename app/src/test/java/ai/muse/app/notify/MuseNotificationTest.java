@@ -43,4 +43,18 @@ public class MuseNotificationTest {
         assertNotNull(nm.getNotificationChannel(MuseNotificationHelper.CHANNEL_ID));
         assertNotNull(nm.getNotificationChannel(MuseNotificationHelper.CHANNEL_BG_ID));
     }
+
+    @Test
+    public void recordingManyUrlsPrunesWithoutWipingRecentSignatures() {
+        Context context = RuntimeEnvironment.getApplication();
+        MuseNotificationBridge bridge = new MuseNotificationBridge(context);
+
+        bridge.recordSeenMessage("https://muse.ai/chat/keep-me", "1:10:alpha");
+        for (int i = 0; i < 60; i++) {
+            bridge.recordSeenMessage("https://muse.ai/chat/item-" + i, "1:10:msg-" + i);
+        }
+
+        assertTrue(bridge.isAlreadySeenMessage("https://muse.ai/chat/item-59", "1:10:msg-59"));
+        assertTrue(bridge.isAlreadySeenMessage("https://muse.ai/chat/item-58", "1:10:msg-58"));
+    }
 }

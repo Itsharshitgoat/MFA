@@ -74,7 +74,11 @@ public final class MuseWebViewFactory {
     }
 
     public static void updateCacheModeForNetwork(WebView webView) {
-        String url = webView.getUrl();
+        updateCacheModeForNetwork(webView, webView.getUrl());
+    }
+
+    public static void updateCacheModeForNetwork(WebView webView, @androidx.annotation.Nullable String targetUrl) {
+        String url = targetUrl != null ? targetUrl : webView.getUrl();
         if (url != null && MuseUrls.isLoginOrAuthPage(Uri.parse(url))) {
             // Never serve stale cached HTML/CSRF tokens during authentication
             webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
@@ -87,17 +91,21 @@ public final class MuseWebViewFactory {
     }
 
     public static boolean isNetworkAvailable(Context context) {
-        ConnectivityManager cm =
-                (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (cm == null) {
+        try {
+            ConnectivityManager cm =
+                    (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) {
+                return true;
+            }
+            Network active = cm.getActiveNetwork();
+            if (active == null) {
+                return false;
+            }
+            NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+            return caps != null
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Throwable ignored) {
             return true;
         }
-        Network active = cm.getActiveNetwork();
-        if (active == null) {
-            return false;
-        }
-        NetworkCapabilities caps = cm.getNetworkCapabilities(active);
-        return caps != null
-                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 }

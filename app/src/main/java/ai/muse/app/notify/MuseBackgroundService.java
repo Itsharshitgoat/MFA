@@ -65,6 +65,7 @@ public class MuseBackgroundService extends Service {
     }
 
     public static void stop(Context context) {
+        isRunning = false;
         try {
             context.getApplicationContext().stopService(
                     new Intent(context.getApplicationContext(), MuseBackgroundService.class)

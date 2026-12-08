@@ -40,6 +40,7 @@ public class MuseApplication extends Application {
     private MuseNotificationBridge notificationBridge;
     private volatile boolean uiInForeground = false;
     private boolean headlessClientsAttached = false;
+    private int headlessLoadGeneration = 0;
 
     @Override
     public void onCreate() {
@@ -125,6 +126,7 @@ public class MuseApplication extends Application {
             if (parent instanceof ViewGroup) {
                 ((ViewGroup) parent).removeView(mainWebView);
             }
+            mainWebView.setDownloadListener(null);
             if (mainWebViewContext != null) {
                 mainWebViewContext.setBaseContext(this);
             }
@@ -140,6 +142,10 @@ public class MuseApplication extends Application {
                         null
                 );
             } else {
+                headlessClientsAttached = false;
+                mainWebView.setWebChromeClient(new HeadlessWebChromeClient());
+                mainWebView.setWebViewClient(new android.webkit.WebViewClient());
+                mainWebView.onPause();
                 MuseMessageDispatcher.updateWebViewState(null, false);
             }
         }
@@ -158,7 +164,7 @@ public class MuseApplication extends Application {
         mainWebView.onResume();
 
         String currentUrl = mainWebView.getUrl();
-        if (currentUrl == null || currentUrl.isEmpty()) {
+        if (currentUrl == null || currentUrl.isEmpty() || "about:blank".equals(currentUrl)) {
             mainWebView.loadUrl(SnapshotManager.getStartUrl(this));
         } else {
             Uri uri = Uri.parse(currentUrl);
@@ -177,7 +183,11 @@ public class MuseApplication extends Application {
     }
 
     public synchronized void triggerBackgroundCheck() {
-        if (uiInForeground || mainWebView == null || !MuseAssetCache.hasAuthenticatedSession(this)) {
+        if (uiInForeground || !MuseAssetCache.hasAuthenticatedSession(this)) {
+            return;
+        }
+        if (mainWebView == null) {
+            ensureBackgroundWebViewMonitoring();
             return;
         }
         mainWebView.evaluateJavascript(
@@ -211,6 +221,7 @@ public class MuseApplication extends Application {
         mainWebView.setWebViewClient(new MuseWebViewClient(this, new MuseWebViewClient.Listener() {
             @Override
             public void onPageStarted(String url) {
+                headlessLoadGeneration++;
                 if (url != null && MuseUrls.isLoginOrAuthPage(Uri.parse(url))) {
                     MuseMessageDispatcher.updateWebViewState(mainWebView, false);
                 }
@@ -226,6 +237,7 @@ public class MuseApplication extends Application {
                 if (uiInForeground || view == null || url == null) {
                     return;
                 }
+                final int gen = headlessLoadGeneration;
                 Uri uri = Uri.parse(url);
                 boolean authUrl = MuseUrls.isMuseHost(uri)
                         && !MuseUrls.isLoginOrAuthPage(uri)
@@ -235,7 +247,14 @@ public class MuseApplication extends Application {
                     MuseMessageDispatcher.updateWebViewState(view, true);
                     final String preserveArg = preserveBaselineOnLoad ? "true" : "false";
                     mainHandler.postDelayed(() -> {
-                        if (!uiInForeground && mainWebView == view) {
+                        if (!uiInForeground
+                                && mainWebView == view
+                                && gen == headlessLoadGeneration
+                                && MuseAssetCache.hasAuthenticatedSession(MuseApplication.this)) {
+                            String liveUrl = view.getUrl();
+                            if (liveUrl != null && MuseUrls.isLoginOrAuthPage(Uri.parse(liveUrl))) {
+                                return;
+                            }
                             view.evaluateJavascript(
                                     "window.__museInBackground=true;"
                                             + "if(window.__museStartBgObserver)window.__museStartBgObserver("

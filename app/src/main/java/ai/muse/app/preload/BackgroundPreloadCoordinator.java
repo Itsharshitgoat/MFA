@@ -124,14 +124,23 @@ public class BackgroundPreloadCoordinator {
 
     public void destroy() {
         isDestroyed = true;
+        reset();
+    }
+
+    public void reset() {
         pause();
         pendingQueue.clear();
         queuedSet.clear();
+        warmedTimestamps.clear();
     }
 
     private void discoverAndWarm(
             WebView primaryWebView, String currentUrl, boolean authenticated) {
         if (isDestroyed || isPaused || primaryWebView == null) {
+            return;
+        }
+        String liveUrl = primaryWebView.getUrl();
+        if (liveUrl != null && !liveUrl.isEmpty() && !MuseUrls.isMuseHost(Uri.parse(liveUrl))) {
             return;
         }
         primaryWebView.evaluateJavascript(JS_DISCOVER_ROUTES_AND_ASSETS, result -> {
@@ -205,14 +214,10 @@ public class BackgroundPreloadCoordinator {
             if (!MuseUrls.isSafePreloadUrl(uri)) {
                 continue;
             }
-            String safeLiteral = raw.replace("\\", "\\\\")
-                    .replace("'", "\\'")
-                    .replace("\"", "%22");
-            js.append("if(!document.querySelector('link[rel=\"prefetch\"][href=\"")
-                    .append(safeLiteral)
-                    .append("\"]')){var l=document.createElement('link');l.rel='prefetch';l.href='")
-                    .append(safeLiteral)
-                    .append("';h.appendChild(l);}");
+            String quotedUrl = JSONObject.quote(raw);
+            js.append("{var u=").append(quotedUrl).append(",links=h.querySelectorAll('link[rel=\"prefetch\"]'),found=false;")
+                    .append("for(var k=0;k<links.length;k++){if(links[k].getAttribute('href')===u){found=true;break;}}")
+                    .append("if(!found){var l=document.createElement('link');l.rel='prefetch';l.href=u;h.appendChild(l);}}");
         }
         js.append("}catch(e){}})();");
         primaryWebView.evaluateJavascript(js.toString(), null);

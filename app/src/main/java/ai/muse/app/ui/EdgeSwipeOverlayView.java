@@ -25,6 +25,7 @@ public class EdgeSwipeOverlayView extends View {
     private final Path curvePath = new Path();
     private final Path arrowPath = new Path();
 
+    private final float density;
     private final float maxPeekWidthPx;
     private final float curveHeightPx;
     private final int museBlue;
@@ -42,14 +43,14 @@ public class EdgeSwipeOverlayView extends View {
 
     public EdgeSwipeOverlayView(@NonNull Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
-        float d = context.getResources().getDisplayMetrics().density;
-        maxPeekWidthPx = 44f * d;
-        curveHeightPx = 156f * d;
+        density = context.getResources().getDisplayMetrics().density;
+        maxPeekWidthPx = 44f * density;
+        curveHeightPx = 156f * density;
         museBlue = ContextCompat.getColor(context, R.color.muse_blue);
 
         pillPaint.setStyle(Paint.Style.FILL);
         arrowPaint.setStyle(Paint.Style.STROKE);
-        arrowPaint.setStrokeWidth(2.4f * d);
+        arrowPaint.setStrokeWidth(2.4f * density);
         arrowPaint.setStrokeCap(Paint.Cap.ROUND);
         arrowPaint.setStrokeJoin(Paint.Join.ROUND);
         setVisibility(GONE);
@@ -161,7 +162,7 @@ public class EdgeSwipeOverlayView extends View {
         canvas.drawPath(curvePath, pillPaint);
 
         if (progress > 0.25f) {
-            float arrowSize = 6f * getResources().getDisplayMetrics().density * progress;
+            float arrowSize = 6f * density * progress;
             float ax = fromLeftEdge ? (peekW * 0.44f) : (w - peekW * 0.44f);
             arrowPath.reset();
             if (fromLeftEdge) {

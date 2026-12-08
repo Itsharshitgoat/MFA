@@ -6,15 +6,17 @@ import android.os.Bundle;
 import android.os.Message;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatDialog;
 import ai.muse.app.R;
+import ai.muse.app.cache.MuseAssetCache;
 import ai.muse.app.util.IntentRouter;
 import ai.muse.app.web.MuseUrls;
 import ai.muse.app.web.MuseWebViewFactory;
@@ -64,6 +66,12 @@ public class OAuthPopupDialog extends AppCompatDialog {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
+                String scheme = uri.getScheme();
+                if ("about".equalsIgnoreCase(scheme)
+                        || "data".equalsIgnoreCase(scheme)
+                        || "blob".equalsIgnoreCase(scheme)) {
+                    return false;
+                }
                 if (MuseUrls.isInAppHost(uri)) {
                     return false;
                 }
@@ -76,7 +84,24 @@ public class OAuthPopupDialog extends AppCompatDialog {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                CookieManager.getInstance().flush();
+                MuseAssetCache.flushCookiesAsync();
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                dismiss();
+                return true;
+            }
+        });
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (popupWebView != null && popupWebView.canGoBack()) {
+                    popupWebView.goBack();
+                } else {
+                    dismiss();
+                }
             }
         });
 
@@ -90,7 +115,7 @@ public class OAuthPopupDialog extends AppCompatDialog {
 
             @Override
             public void onCloseWindow(WebView window) {
-                CookieManager.getInstance().flush();
+                MuseAssetCache.flushCookiesAsync();
                 dismiss();
             }
         });
@@ -114,7 +139,7 @@ public class OAuthPopupDialog extends AppCompatDialog {
 
     @Override
     public void dismiss() {
-        CookieManager.getInstance().flush();
+        MuseAssetCache.flushCookiesAsync();
         if (popupWebView != null) {
             try {
                 popupWebView.stopLoading();

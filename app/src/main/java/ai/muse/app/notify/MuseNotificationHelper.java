@@ -170,7 +170,7 @@ public final class MuseNotificationHelper {
                 context.getString(R.string.notification_reply_sending, replyText),
                 null,
                 false,
-                0L
+                25_000L
         );
     }
 

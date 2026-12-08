@@ -59,6 +59,12 @@ public class MuseWebViewClient extends WebViewClient {
     @Override
     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
         Uri uri = request.getUrl();
+        String scheme = uri.getScheme();
+        if ("about".equalsIgnoreCase(scheme)
+                || "data".equalsIgnoreCase(scheme)
+                || "blob".equalsIgnoreCase(scheme)) {
+            return false;
+        }
         if (MuseUrls.isInAppHost(uri)) {
             return false;
         }
@@ -68,6 +74,9 @@ public class MuseWebViewClient extends WebViewClient {
     @Override
     public void onPageStarted(WebView view, String url, Bitmap favicon) {
         super.onPageStarted(view, url, favicon);
+        if (view != null) {
+            MuseWebViewFactory.updateCacheModeForNetwork(view, url);
+        }
         if (listener != null) {
             listener.onPageStarted(url);
         }
@@ -84,6 +93,7 @@ public class MuseWebViewClient extends WebViewClient {
     @Override
     public void onPageFinished(WebView view, String url) {
         super.onPageFinished(view, url);
+        forceNetworkNextMainFrame = false;
         MuseAssetCache.flushCookiesAsync();
         if (listener != null) {
             listener.onPageFinished(view, url);
@@ -97,6 +107,7 @@ public class MuseWebViewClient extends WebViewClient {
         if (!request.isForMainFrame()) {
             return;
         }
+        forceNetworkNextMainFrame = false;
         int code = error.getErrorCode();
         if (code == ERROR_UNSUPPORTED_SCHEME) {
             return;

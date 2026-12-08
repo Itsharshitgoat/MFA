@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Message;
 import android.webkit.GeolocationPermissions;
+import android.webkit.MimeTypeMap;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -22,8 +23,10 @@ import ai.muse.app.ui.OAuthPopupDialog;
 import ai.muse.app.util.PermissionCoordinator;
 import java.io.File;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Handles file uploads, camera capture, runtime WebRTC/media & geolocation permissions,
@@ -43,6 +46,7 @@ public class MuseWebChromeClient extends WebChromeClient {
 
     private ValueCallback<Uri[]> pendingFileCallback;
     private Uri pendingCameraOutputUri;
+    private WeakReference<OAuthPopupDialog> activePopupDialogRef = new WeakReference<>(null);
 
     public MuseWebChromeClient(
             ComponentActivity activity,
@@ -123,15 +127,20 @@ public class MuseWebChromeClient extends WebChromeClient {
         permissionCoordinator.requestIfNeeded(
                 androidPerms.toArray(new String[0]),
                 allGranted -> {
-                    if (allGranted) {
-                        request.grant(requestedResources.toArray(new String[0]));
-                    } else {
-                        Toast.makeText(
-                                activity,
-                                R.string.permission_denied_feature,
-                                Toast.LENGTH_SHORT
-                        ).show();
-                        request.deny();
+                    try {
+                        if (allGranted) {
+                            request.grant(requestedResources.toArray(new String[0]));
+                        } else {
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                Toast.makeText(
+                                        activity,
+                                        R.string.permission_denied_feature,
+                                        Toast.LENGTH_SHORT
+                                ).show();
+                            }
+                            request.deny();
+                        }
+                    } catch (Throwable ignored) {
                     }
                 }
         );
@@ -150,17 +159,24 @@ public class MuseWebChromeClient extends WebChromeClient {
                         Manifest.permission.ACCESS_FINE_LOCATION,
                         Manifest.permission.ACCESS_COARSE_LOCATION
                 },
-                granted -> callback.invoke(origin, granted, granted)
+                granted -> {
+                    try {
+                        callback.invoke(origin, granted, granted);
+                    } catch (Throwable ignored) {
+                    }
+                }
         );
     }
 
     @Override
     public boolean onCreateWindow(
             WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-        if (resultMsg == null) {
+        if (resultMsg == null || activity.isFinishing() || activity.isDestroyed()) {
             return false;
         }
+        dismissActivePopups();
         OAuthPopupDialog dialog = new OAuthPopupDialog(activity, resultMsg);
+        activePopupDialogRef = new WeakReference<>(dialog);
         dialog.show();
         return true;
     }
@@ -181,6 +197,10 @@ public class MuseWebChromeClient extends WebChromeClient {
         boolean captureEnabled = fileChooserParams != null
                 && fileChooserParams.isCaptureEnabled();
 
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            clearPendingFileCallback();
+            return true;
+        }
         if (captureEnabled) {
             launchCameraWithPermission();
             return true;
@@ -202,7 +222,22 @@ public class MuseWebChromeClient extends WebChromeClient {
         }
     }
 
+    public void dismissActivePopups() {
+        OAuthPopupDialog dialog = activePopupDialogRef.get();
+        if (dialog != null && dialog.isShowing()) {
+            try {
+                dialog.dismiss();
+            } catch (Throwable ignored) {
+            }
+        }
+        activePopupDialogRef.clear();
+    }
+
     private void showImageOrFileSourceDialog(String[] acceptTypes, boolean allowMultiple) {
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            clearPendingFileCallback();
+            return;
+        }
         final boolean[] handledChoice = {false};
         CharSequence[] options = new CharSequence[]{"Choose file or photo", "Take photo"};
         new AlertDialog.Builder(activity)
@@ -227,6 +262,10 @@ public class MuseWebChromeClient extends WebChromeClient {
         permissionCoordinator.requestIfNeeded(
                 new String[]{Manifest.permission.CAMERA},
                 granted -> {
+                    if (activity.isFinishing() || activity.isDestroyed()) {
+                        clearPendingFileCallback();
+                        return;
+                    }
                     if (!granted) {
                         Toast.makeText(
                                 activity,
@@ -276,6 +315,7 @@ public class MuseWebChromeClient extends WebChromeClient {
         if (!dir.exists() && !dir.mkdirs()) {
             throw new IOException("Cannot create captures directory");
         }
+        pruneOldCaptures(dir);
         File file = File.createTempFile("muse_capture_", ".jpg", dir);
         return FileProvider.getUriForFile(
                 activity,
@@ -284,13 +324,35 @@ public class MuseWebChromeClient extends WebChromeClient {
         );
     }
 
+    private static void pruneOldCaptures(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        long cutoff = System.currentTimeMillis() - 86_400_000L;
+        for (File f : files) {
+            if (f.lastModified() < cutoff) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            }
+        }
+    }
+
     private static boolean acceptsImages(String[] acceptTypes) {
         if (acceptTypes == null) {
             return false;
         }
         for (String type : acceptTypes) {
-            if (type != null && (type.contains("image") || ".jpg".equalsIgnoreCase(type)
-                    || ".jpeg".equalsIgnoreCase(type) || ".png".equalsIgnoreCase(type))) {
+            if (type == null) {
+                continue;
+            }
+            String lower = type.toLowerCase(Locale.US);
+            if (lower.contains("image")
+                    || lower.contains(".jpg")
+                    || lower.contains(".jpeg")
+                    || lower.contains(".png")
+                    || lower.contains(".webp")
+                    || lower.contains(".heic")) {
                 return true;
             }
         }
@@ -302,14 +364,31 @@ public class MuseWebChromeClient extends WebChromeClient {
         if (raw == null) {
             return out;
         }
+        MimeTypeMap mimeMap = MimeTypeMap.getSingleton();
         for (String entry : raw) {
             if (entry == null) {
                 continue;
             }
             for (String part : entry.split(",")) {
                 String trimmed = part.trim();
-                if (trimmed.contains("/") && !trimmed.isEmpty()) {
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                if ("*/*".equals(trimmed)) {
+                    out.clear();
+                    return out;
+                }
+                if (trimmed.contains("/")) {
                     out.add(trimmed);
+                } else if (trimmed.startsWith(".") && trimmed.length() > 1) {
+                    String ext = trimmed.substring(1).toLowerCase(Locale.US);
+                    String resolved = mimeMap.getMimeTypeFromExtension(ext);
+                    if (resolved != null && !resolved.isEmpty()) {
+                        out.add(resolved);
+                    } else {
+                        out.clear();
+                        return out;
+                    }
                 }
             }
         }

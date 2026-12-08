@@ -8,8 +8,10 @@ import android.webkit.WebView;
 import androidx.annotation.Nullable;
 import ai.muse.app.cache.MuseAssetCache;
 import java.lang.ref.WeakReference;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
 
@@ -31,14 +33,23 @@ public final class MuseMessageDispatcher {
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static final AtomicInteger REQUEST_SEQ = new AtomicInteger(1);
     private static final Map<String, ReplyCallback> PENDING_CALLBACKS = new HashMap<>();
+    private static final Queue<PendingReplyItem> REPLY_QUEUE = new ArrayDeque<>();
 
     private static WeakReference<WebView> activeWebViewRef = new WeakReference<>(null);
     private static boolean authenticated = false;
-    private static String pendingReply;
-    private static int pendingNotificationId = 1001;
     private static boolean dispatchInFlight = false;
     private static Runnable headlessTimeoutRunnable;
     private static Context appContext;
+
+    private static final class PendingReplyItem {
+        final String text;
+        final int notificationId;
+
+        PendingReplyItem(String text, int notificationId) {
+            this.text = text;
+            this.notificationId = notificationId;
+        }
+    }
 
     private MuseMessageDispatcher() {
     }
@@ -52,19 +63,20 @@ public final class MuseMessageDispatcher {
             @Nullable WebView webView, boolean isAuthenticated) {
         activeWebViewRef = new WeakReference<>(webView);
         authenticated = isAuthenticated;
-        if (webView != null && isAuthenticated && pendingReply != null && !dispatchInFlight) {
-            final String queued = pendingReply;
-            final int notifId = pendingNotificationId;
-            dispatchInFlight = true;
-            cancelHeadlessTimeout();
-            final Context ctx = appContext != null ? appContext : webView.getContext().getApplicationContext();
-            MAIN_HANDLER.post(() -> attemptDispatch(ctx, webView, queued, notifId, 0));
+        if (webView != null && isAuthenticated && !REPLY_QUEUE.isEmpty() && !dispatchInFlight) {
+            final PendingReplyItem next = REPLY_QUEUE.poll();
+            if (next != null) {
+                dispatchInFlight = true;
+                cancelHeadlessTimeout();
+                final Context ctx = appContext != null ? appContext : webView.getContext().getApplicationContext();
+                MAIN_HANDLER.post(() -> attemptDispatch(ctx, webView, next.text, next.notificationId, 0));
+            }
         }
     }
 
     public static synchronized void queuePendingReply(@Nullable String text) {
         if (text != null && !text.trim().isEmpty()) {
-            pendingReply = text.trim();
+            REPLY_QUEUE.offer(new PendingReplyItem(text.trim(), 1001));
         }
     }
 
@@ -79,24 +91,30 @@ public final class MuseMessageDispatcher {
         MAIN_HANDLER.post(() -> {
             WebView webView;
             boolean isAuth;
+            PendingReplyItem immediate = null;
+            PendingReplyItem item = new PendingReplyItem(cleanText, notificationId);
             synchronized (MuseMessageDispatcher.class) {
-                pendingReply = cleanText;
-                pendingNotificationId = notificationId;
                 webView = activeWebViewRef.get();
                 isAuth = authenticated;
-                if (webView != null && isAuth) {
+                if (webView != null && isAuth && !dispatchInFlight) {
                     dispatchInFlight = true;
+                    immediate = item;
+                } else {
+                    REPLY_QUEUE.offer(item);
                 }
             }
 
-            if (webView != null && isAuth) {
+            if (immediate != null) {
                 cancelHeadlessTimeout();
-                attemptDispatch(ctx, webView, cleanText, notificationId, 0);
+                attemptDispatch(ctx, webView, immediate.text, immediate.notificationId, 0);
+            } else if (dispatchInFlight) {
+                // Already dispatching an earlier reply; queued item drains automatically next.
             } else if (MuseAssetCache.hasAuthenticatedSession(ctx)) {
-                scheduleHeadlessTimeout(ctx, cleanText, notificationId);
+                scheduleHeadlessTimeout(ctx, item);
                 MuseBackgroundService.startForPendingReply(ctx);
             } else {
                 synchronized (MuseMessageDispatcher.class) {
+                    REPLY_QUEUE.remove(item);
                     dispatchInFlight = false;
                 }
                 MuseNotificationHelper.updateNotificationReplyTapToSend(
@@ -105,19 +123,16 @@ public final class MuseMessageDispatcher {
         });
     }
 
-    private static void scheduleHeadlessTimeout(
-            Context ctx, String text, int notificationId) {
+    private static void scheduleHeadlessTimeout(Context ctx, PendingReplyItem item) {
         cancelHeadlessTimeout();
         headlessTimeoutRunnable = () -> {
-            boolean shouldFallback = false;
+            boolean shouldFallback;
             synchronized (MuseMessageDispatcher.class) {
-                if (text.equals(pendingReply) && !dispatchInFlight) {
-                    shouldFallback = true;
-                }
+                shouldFallback = !dispatchInFlight && REPLY_QUEUE.remove(item);
             }
             if (shouldFallback) {
                 MuseNotificationHelper.updateNotificationReplyTapToSend(
-                        ctx, notificationId, text);
+                        ctx, item.notificationId, item.text);
             }
         };
         MAIN_HANDLER.postDelayed(headlessTimeoutRunnable, HEADLESS_BOOT_TIMEOUT_MS);
@@ -134,20 +149,18 @@ public final class MuseMessageDispatcher {
             Context ctx, WebView webView, String text, int notificationId, int attempt) {
         injectAndSend(webView, text, (sent, reason) -> {
             if (sent) {
-                synchronized (MuseMessageDispatcher.class) {
-                    if (text.equals(pendingReply)) {
-                        pendingReply = null;
-                    }
-                    dispatchInFlight = false;
-                }
                 cancelHeadlessTimeout();
                 if (notificationId > 0) {
                     MuseNotificationHelper.updateNotificationReplied(ctx, notificationId, text);
                 }
+                drainNextOrFinish(ctx);
                 return;
             }
 
-            if (attempt < MAX_COMPOSER_RETRIES && ("no_composer".equals(reason) || "timeout".equals(reason))) {
+            boolean shouldRetry = (attempt < MAX_COMPOSER_RETRIES
+                    && ("no_composer".equals(reason) || "timeout".equals(reason)))
+                    || (attempt < 2 && "submit_failed".equals(reason));
+            if (shouldRetry) {
                 MAIN_HANDLER.postDelayed(() -> {
                     WebView currentWv;
                     boolean currentAuth;
@@ -169,11 +182,28 @@ public final class MuseMessageDispatcher {
     }
 
     private static void finishFailedDispatch(Context ctx, String text, int notificationId) {
-        synchronized (MuseMessageDispatcher.class) {
-            dispatchInFlight = false;
-        }
         if (notificationId > 0) {
             MuseNotificationHelper.updateNotificationReplyTapToSend(ctx, notificationId, text);
+        }
+        drainNextOrFinish(ctx);
+    }
+
+    private static void drainNextOrFinish(Context ctx) {
+        WebView nextWv = null;
+        PendingReplyItem nextItem = null;
+        synchronized (MuseMessageDispatcher.class) {
+            WebView wv = activeWebViewRef.get();
+            if (wv != null && authenticated && !REPLY_QUEUE.isEmpty()) {
+                nextItem = REPLY_QUEUE.poll();
+                nextWv = wv;
+            } else {
+                dispatchInFlight = false;
+            }
+        }
+        if (nextWv != null && nextItem != null) {
+            final WebView targetWv = nextWv;
+            final PendingReplyItem item = nextItem;
+            MAIN_HANDLER.post(() -> attemptDispatch(ctx, targetWv, item.text, item.notificationId, 0));
         }
     }
 

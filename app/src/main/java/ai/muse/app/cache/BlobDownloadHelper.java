@@ -23,6 +23,7 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONObject;
 
 /**
  * Handles standard HTTP(S) downloads via DownloadManager as well as blob:/data: exports
@@ -75,6 +76,7 @@ public class BlobDownloadHelper {
 
     private void enqueueSystemDownload(
             String url, String userAgent, String fileName, String mimeType) {
+        String safeFileName = sanitizeFileName(fileName);
         try {
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
             if (mimeType != null && !mimeType.isEmpty()) {
@@ -87,11 +89,11 @@ public class BlobDownloadHelper {
             if (userAgent != null) {
                 request.addRequestHeader("User-Agent", userAgent);
             }
-            request.setTitle(fileName);
+            request.setTitle(safeFileName);
             request.setNotificationVisibility(
                     DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
             );
-            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeFileName);
 
             DownloadManager dm =
                     (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
@@ -99,7 +101,7 @@ public class BlobDownloadHelper {
                 dm.enqueue(request);
                 Toast.makeText(
                         context,
-                        context.getString(R.string.downloading_file, fileName),
+                        context.getString(R.string.downloading_file, safeFileName),
                         Toast.LENGTH_SHORT
                 ).show();
             }
@@ -110,22 +112,32 @@ public class BlobDownloadHelper {
 
     private void fetchBlobInWebView(
             WebView webView, String url, String fileName, String mimeType) {
-        String safeUrl = escapeJs(url);
-        String safeName = escapeJs(fileName);
-        String safeMime = escapeJs(mimeType != null ? mimeType : "application/octet-stream");
+        String safeUrl = JSONObject.quote(url);
+        String safeName = JSONObject.quote(fileName);
+        String safeMime = JSONObject.quote(mimeType != null ? mimeType : "application/octet-stream");
         String js = "(function(){"
-                + "fetch('" + safeUrl + "')"
-                + ".then(function(r){return r.blob();})"
+                + "fetch(" + safeUrl + ")"
+                + ".then(function(r){if(!r.ok)throw new Error('http');return r.blob();})"
                 + ".then(function(b){"
                 + "var reader=new FileReader();"
                 + "reader.onloadend=function(){"
-                + "window." + JS_BRIDGE_NAME + ".saveBase64File(reader.result,'" + safeName + "','" + safeMime + "');"
+                + "window." + JS_BRIDGE_NAME + ".saveBase64File(reader.result," + safeName + "," + safeMime + ");"
                 + "};"
+                + "reader.onerror=function(){window." + JS_BRIDGE_NAME + ".onBlobDownloadFailed();};"
                 + "reader.readAsDataURL(b);"
                 + "})"
-                + ".catch(function(){});"
+                + ".catch(function(){if(window." + JS_BRIDGE_NAME + "&&window." + JS_BRIDGE_NAME + ".onBlobDownloadFailed)window." + JS_BRIDGE_NAME + ".onBlobDownloadFailed();});"
                 + "})();";
         webView.evaluateJavascript(js, null);
+    }
+
+    @JavascriptInterface
+    public void onBlobDownloadFailed() {
+        mainHandler.post(() -> Toast.makeText(
+                context,
+                R.string.download_failed,
+                Toast.LENGTH_SHORT
+        ).show());
     }
 
     @JavascriptInterface
@@ -164,27 +176,56 @@ public class BlobDownloadHelper {
                     mimeType != null && !mimeType.isEmpty() ? mimeType : "application/octet-stream"
             );
             values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
             Uri uri = context.getContentResolver().insert(
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
             if (uri == null) {
                 throw new IllegalStateException("Unable to create download entry");
             }
-            try (OutputStream os = context.getContentResolver().openOutputStream(uri)) {
-                if (os == null) {
-                    throw new IllegalStateException("Unable to open output stream");
+            try {
+                try (OutputStream os = context.getContentResolver().openOutputStream(uri)) {
+                    if (os == null) {
+                        throw new IllegalStateException("Unable to open output stream");
+                    }
+                    os.write(bytes);
                 }
-                os.write(bytes);
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Downloads.IS_PENDING, 0);
+                context.getContentResolver().update(uri, done, null, null);
+            } catch (Exception e) {
+                try {
+                    context.getContentResolver().delete(uri, null, null);
+                } catch (Throwable ignored) {
+                }
+                throw e;
             }
         } else {
             File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             if (!dir.exists() && !dir.mkdirs()) {
                 throw new IllegalStateException("Cannot create Downloads folder");
             }
-            File outFile = new File(dir, fileName);
+            File outFile = createUniqueFile(dir, fileName);
             try (FileOutputStream fos = new FileOutputStream(outFile)) {
                 fos.write(bytes);
             }
         }
+    }
+
+    private static File createUniqueFile(File dir, String fileName) {
+        File candidate = new File(dir, fileName);
+        if (!candidate.exists()) {
+            return candidate;
+        }
+        int dot = fileName.lastIndexOf('.');
+        String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+        String ext = dot > 0 ? fileName.substring(dot) : "";
+        for (int i = 1; i < 1000; i++) {
+            File next = new File(dir, base + " (" + i + ")" + ext);
+            if (!next.exists()) {
+                return next;
+            }
+        }
+        return candidate;
     }
 
     private void requestStorageOrNotificationsThen(Runnable next) {
@@ -213,9 +254,5 @@ public class BlobDownloadHelper {
             return "muse_download";
         }
         return name.replaceAll("[\\\\/:*?\"<>|]", "_");
-    }
-
-    private static String escapeJs(String input) {
-        return input.replace("\\", "\\\\").replace("'", "\\'");
     }
 }

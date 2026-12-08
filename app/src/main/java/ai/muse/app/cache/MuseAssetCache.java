@@ -44,6 +44,7 @@ public final class MuseAssetCache {
 
     private static final int MEMORY_CACHE_BYTES = 16 * 1024 * 1024;
     private static final long MAX_DISK_CACHE_BYTES = 128L * 1024L * 1024L;
+    private static final long MAX_PAGE_DISK_CACHE_BYTES = 32L * 1024L * 1024L;
     private static final int MAX_SINGLE_ASSET_BYTES = 10 * 1024 * 1024;
     private static final String ASSET_CACHE_DIR = "muse_immutable_assets_v1";
     private static final String PAGE_CACHE_DIR = "muse_html_pages_v1";
@@ -91,8 +92,14 @@ public final class MuseAssetCache {
     }
 
     public static void clearPageCache(Context context) {
+        for (String key : MEMORY_CACHE.snapshot().keySet()) {
+            if (key.startsWith("page:")) {
+                MEMORY_CACHE.remove(key);
+            }
+        }
+        final Context appCtx = context.getApplicationContext();
         DISK_EXECUTOR.execute(() -> {
-            File dir = new File(context.getApplicationContext().getCacheDir(), PAGE_CACHE_DIR);
+            File dir = new File(appCtx.getCacheDir(), PAGE_CACHE_DIR);
             File[] files = dir.listFiles();
             if (files != null) {
                 for (File f : files) {
@@ -109,11 +116,14 @@ public final class MuseAssetCache {
         }
         String key = stripFragment(url);
         MEMORY_CACHE.remove("page:" + key);
-        File file = getPageCacheFile(context, key);
-        if (file.exists()) {
-            //noinspection ResultOfMethodCallIgnored
-            file.delete();
-        }
+        final Context appCtx = context.getApplicationContext();
+        DISK_EXECUTOR.execute(() -> {
+            File file = getPageCacheFile(appCtx, key);
+            if (file.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        });
     }
 
     public static boolean hasCachedPage(Context context, @Nullable String url) {
@@ -166,7 +176,8 @@ public final class MuseAssetCache {
                 || lower.endsWith(".woff2")
                 || lower.endsWith(".woff")
                 || lower.endsWith(".css")
-                || lower.endsWith(".js");
+                || lower.endsWith(".js")
+                || lower.endsWith(".mjs");
     }
 
     public static boolean isCacheableMainFrameHtml(
@@ -193,9 +204,7 @@ public final class MuseAssetCache {
             return null;
         }
         Uri uri = request.getUrl();
-        String origin = request.getRequestHeaders() != null
-                ? request.getRequestHeaders().get("Origin")
-                : null;
+        String origin = findHeaderIgnoreCase(request.getRequestHeaders(), "Origin");
 
         if (isCacheableImmutableAsset(uri)) {
             String url = uri.toString();
@@ -297,6 +306,11 @@ public final class MuseAssetCache {
             if (code != HttpURLConnection.HTTP_OK) {
                 return null;
             }
+            String rawContentType = conn.getContentType();
+            if (rawContentType != null && rawContentType.toLowerCase(Locale.US).contains("text/html")) {
+                // Reject captive-portal or soft-404 HTML responses for immutable static assets
+                return null;
+            }
             int contentLen = conn.getContentLength();
             if (contentLen > MAX_SINGLE_ASSET_BYTES) {
                 return null;
@@ -327,45 +341,55 @@ public final class MuseAssetCache {
             Context appContext, String url, @Nullable String userAgent) {
         HttpURLConnection conn = null;
         try {
-            String cookies = CookieManager.getInstance().getCookie(url);
-            if (cookies == null || cookies.isEmpty()) {
-                return;
-            }
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(4500);
-            conn.setReadTimeout(7000);
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("Cookie", cookies);
-            if (userAgent != null && !userAgent.isEmpty()) {
-                conn.setRequestProperty("User-Agent", userAgent);
-            }
-            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml");
-            int code = conn.getResponseCode();
-            if (code != HttpURLConnection.HTTP_OK) {
-                return;
-            }
-
-            URL finalUrl = conn.getURL();
-            if (finalUrl != null) {
-                Uri finalUri = Uri.parse(finalUrl.toString());
-                if (!MuseUrls.isMuseHost(finalUri) || MuseUrls.isLoginOrAuthPage(finalUri)) {
+            String currentUrl = url;
+            for (int redirects = 0; redirects < 4; redirects++) {
+                if (!hasAuthenticatedSession(appContext)) {
+                    return;
+                }
+                Uri currentUri = Uri.parse(currentUrl);
+                if (!MuseUrls.isHttpOrHttps(currentUri)
+                        || !MuseUrls.isMuseHost(currentUri)
+                        || MuseUrls.isLoginOrAuthPage(currentUri)) {
                     invalidatePageEntry(appContext, url);
                     return;
                 }
+                String cookies = CookieManager.getInstance().getCookie(currentUrl);
+                if (cookies == null || cookies.isEmpty()) {
+                    return;
+                }
+                conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(4500);
+                conn.setReadTimeout(7000);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("Cookie", cookies);
+                if (userAgent != null && !userAgent.isEmpty()) {
+                    conn.setRequestProperty("User-Agent", userAgent);
+                }
+                conn.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+                int code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    applySetCookies(conn, currentUrl);
+                    String location = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (location == null || location.isEmpty()) {
+                        return;
+                    }
+                    URL resolved = new URL(new URL(currentUrl), location);
+                    currentUrl = resolved.toString();
+                    continue;
+                }
+                if (code != HttpURLConnection.HTTP_OK) {
+                    return;
+                }
+                break;
+            }
+            if (conn == null) {
+                return;
             }
 
-            List<String> setCookies = conn.getHeaderFields().get("Set-Cookie");
-            if (setCookies != null) {
-                CookieManager cm = CookieManager.getInstance();
-                String targetUrl = finalUrl != null ? finalUrl.toString() : url;
-                for (String sc : setCookies) {
-                    if (sc != null) {
-                        cm.setCookie(targetUrl, sc);
-                    }
-                }
-                cm.flush();
-            }
+            applySetCookies(conn, currentUrl);
 
             String contentType = conn.getContentType();
             if (contentType == null || !contentType.toLowerCase(Locale.US).contains("text/html")) {
@@ -386,6 +410,9 @@ public final class MuseAssetCache {
                 invalidatePageEntry(appContext, url);
                 return;
             }
+            if (!hasAuthenticatedSession(appContext)) {
+                return;
+            }
 
             String csp = conn.getHeaderField("Content-Security-Policy");
             CachedAsset page = new CachedAsset("text/html", csp, payload);
@@ -397,6 +424,37 @@ public final class MuseAssetCache {
                 conn.disconnect();
             }
         }
+    }
+
+    private static void applySetCookies(HttpURLConnection conn, String targetUrl) {
+        List<String> setCookies = conn.getHeaderFields().get("Set-Cookie");
+        if (setCookies != null && !setCookies.isEmpty()) {
+            CookieManager cm = CookieManager.getInstance();
+            for (String sc : setCookies) {
+                if (sc != null) {
+                    cm.setCookie(targetUrl, sc);
+                }
+            }
+            cm.flush();
+        }
+    }
+
+    @Nullable
+    private static String findHeaderIgnoreCase(
+            @Nullable Map<String, String> headers, String targetKey) {
+        if (headers == null || headers.isEmpty()) {
+            return null;
+        }
+        String direct = headers.get(targetKey);
+        if (direct != null) {
+            return direct;
+        }
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (targetKey.equalsIgnoreCase(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     @Nullable
@@ -481,13 +539,21 @@ public final class MuseAssetCache {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.renameTo(file);
             } catch (Throwable ignored) {
+            } finally {
                 if (tmp.exists()) {
                     //noinspection ResultOfMethodCallIgnored
                     tmp.delete();
                 }
             }
             if ((DISK_WRITE_COUNT.incrementAndGet() % 24) == 0) {
-                pruneDiskCacheIfNeeded(new File(appContext.getCacheDir(), ASSET_CACHE_DIR));
+                pruneDiskCacheIfNeeded(
+                        new File(appContext.getCacheDir(), ASSET_CACHE_DIR),
+                        MAX_DISK_CACHE_BYTES
+                );
+                pruneDiskCacheIfNeeded(
+                        new File(appContext.getCacheDir(), PAGE_CACHE_DIR),
+                        MAX_PAGE_DISK_CACHE_BYTES
+                );
             }
         });
     }
@@ -531,7 +597,7 @@ public final class MuseAssetCache {
         }
     }
 
-    private static void pruneDiskCacheIfNeeded(@Nullable File dir) {
+    private static void pruneDiskCacheIfNeeded(@Nullable File dir, long maxBytes) {
         if (dir == null || !dir.exists()) {
             return;
         }
@@ -543,7 +609,7 @@ public final class MuseAssetCache {
         for (File f : files) {
             total += f.length();
         }
-        if (total <= MAX_DISK_CACHE_BYTES) {
+        if (total <= maxBytes) {
             return;
         }
         Arrays.sort(files, Comparator.comparingLong(File::lastModified));
@@ -552,7 +618,7 @@ public final class MuseAssetCache {
             if (f.delete()) {
                 total -= len;
             }
-            if (total <= (MAX_DISK_CACHE_BYTES * 3L) / 4L) {
+            if (total <= (maxBytes * 3L) / 4L) {
                 break;
             }
         }
